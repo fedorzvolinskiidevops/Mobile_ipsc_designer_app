@@ -13,14 +13,6 @@ class SupabaseStagesRepository implements StagesRepository {
 
   final SupabaseClient _client;
 
-  String get _userId {
-    final user = _client.auth.currentUser;
-    if (user == null) {
-      throw Exception('Not signed in');
-    }
-    return user.id;
-  }
-
   @override
   Future<List<Stage>> listStages() async {
     final stageRows = await _client
@@ -51,10 +43,8 @@ class SupabaseStagesRepository implements StagesRepository {
 
   @override
   Future<void> saveStage(Stage stage) async {
-    final userId = _userId;
     await _client.from('stages').upsert(<String, dynamic>{
       'id': stage.id,
-      'user_id': userId,
       'title': stage.title,
     });
     await _client.from('stage_elements').delete().eq('stage_id', stage.id);

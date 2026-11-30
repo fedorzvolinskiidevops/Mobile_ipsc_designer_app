@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/models/prop_catalog.dart';
 import '../../../core/models/stage.dart';
 import '../../../core/models/stage_element.dart';
+import '../../../core/services/stage_pdf_exporter.dart';
 import '../../stage_library/providers/stages_provider.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
@@ -26,7 +28,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _stageInitialized = false;
   String? _selectedElementId;
   bool _saving = false;
+  bool _saved = false;
+  bool _exporting = false;
+  final GlobalKey _canvasBoundaryKey = GlobalKey();
   StageElementType? _armedTool;
+  bool _eraserMode = false;
   bool _draggingElement = false;
   (double, double)? _drawStart;
   (double, double)? _drawCurrent;
@@ -69,7 +75,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   }
 
   void _updateStage(Stage stage) {
-    setState(() => _stage = stage);
+    setState(() {
+      _stage = stage;
+      _saved = false;
+    });
   }
 
   void _updateElement(StageElement element) {
@@ -147,11 +156,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     }
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
     try {
       await ref.read(stagesProvider.notifier).save(_stage);
       messenger.showSnackBar(const SnackBar(content: Text('Стейдж сохранён')));
-      navigator.pop();
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saved = true;
+        });
+      }
     } catch (error) {
       messenger.showSnackBar(
         SnackBar(content: Text('Ошибка сохранения: $error')),
@@ -159,6 +172,37 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       if (mounted) {
         setState(() => _saving = false);
       }
+    }
+  }
+
+  Future<void> _exportPdf() async {
+    if (_exporting) {
+      return;
+    }
+    setState(() => _exporting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      await WidgetsBinding.instance.endOfFrame;
+      final boundary = _canvasBoundaryKey.currentContext?.findRenderObject()
+          as RenderRepaintBoundary?;
+      if (boundary == null) {
+        throw Exception('Канвас недоступен');
+      }
+      final image = await boundary.toImage(pixelRatio: 2);
+      final byteData =
+          await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) {
+        throw Exception('Не удалось получить изображение');
+      }
+      await StagePdfExporter.export(_stage, byteData.buffer.asUint8List());
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Ошибка экспорта PDF: $error')),
+      );
+    }
+    if (mounted) {
+      setState(() => _exporting = false);
     }
   }
 
@@ -329,6 +373,20 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   void _onTapUp(Offset local, Size size) {
     _canvasFocus.requestFocus();
     final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
+    if (_eraserMode) {
+      final hit = _hitTestElement(p, local);
+      if (hit == null) {
+        return;
+      }
+      _updateStage(_stage.copyWith(
+        elements: <StageElement>[
+          for (final e in _stage.elements)
+            if (e.id != hit) e,
+        ],
+      ));
+      setState(() => _selectedElementId = null);
+      return;
+    }
     if (_armedTool != null) {
       if (_armedTool!.archetype == PropArchetype.floorLine) {
         return;
@@ -349,6 +407,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   }
 
   void _onPanStart(Offset local, Size size) {
+    if (_eraserMode) {
+      return;
+    }
     if (_armedTool != null &&
         _armedTool!.archetype == PropArchetype.floorLine) {
       final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
@@ -778,6 +839,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         ),
         actions: <Widget>[
           IconButton(
+            icon: Icon(
+              Icons.cleaning_services,
+              color: _eraserMode ? Colors.orange : null,
+            ),
+            tooltip: _eraserMode
+                ? 'Ластик включён — тап по линии удаляет её'
+                : 'Ластик: удалять линии тапом',
+            onPressed: () => setState(() {
+              _eraserMode = !_eraserMode;
+              if (_eraserMode) {
+                _armedTool = null;
+                _selectedElementId = null;
+              }
+            }),
+          ),
+          IconButton(
             icon: const Icon(Icons.construction),
             tooltip: 'Инструменты',
             onPressed: _openToolsMenu,
@@ -804,6 +881,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             tooltip: 'Сохранить',
             onPressed: _saving ? null : _save,
           ),
+          if (_saved && _stage.elements.isNotEmpty)
+            IconButton(
+              icon: _exporting
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.picture_as_pdf),
+              tooltip: 'Экспорт стейджа в PDF',
+              onPressed: _exporting ? null : _exportPdf,
+            ),
         ],
       ),
       body: Focus(
@@ -866,16 +955,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         _onPanEnd();
                       }
                     },
-                    child: CustomPaint(
-                      key: const ValueKey('galleryCanvas'),
-                      size: size,
-                      painter: _GalleryPainter3D(
-                        elements: _stage.elements,
-                        selectedId: _selectedElementId,
-                        cameraScale: _cameraScale,
-                        cameraOffset: _cameraOffset,
-                        previewStart: _drawStart,
-                        previewEnd: _drawCurrent,
+                    child: RepaintBoundary(
+                      key: _canvasBoundaryKey,
+                      child: CustomPaint(
+                        key: const ValueKey('galleryCanvas'),
+                        size: size,
+                        painter: _GalleryPainter3D(
+                          elements: _stage.elements,
+                          selectedId: _exporting ? null : _selectedElementId,
+                          cameraScale: _cameraScale,
+                          cameraOffset: _cameraOffset,
+                          previewStart: _exporting ? null : _drawStart,
+                          previewEnd: _exporting ? null : _drawCurrent,
+                        ),
                       ),
                     ),
                   ),
