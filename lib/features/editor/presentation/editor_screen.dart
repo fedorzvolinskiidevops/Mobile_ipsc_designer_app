@@ -465,6 +465,41 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         final dy = current.$2 - start.$2;
         final length = math.sqrt(dx * dx + dy * dy);
         if (length >= 0.5) {
+          final strokeA = Offset(start.$1, start.$2);
+          final strokeB = Offset(current.$1, current.$2);
+          final erased = <String>{};
+          final remaining = <StageElement>[];
+          for (final existing in _stage.elements) {
+            if (existing.type.archetype != PropArchetype.floorLine) {
+              remaining.add(existing);
+              continue;
+            }
+            final lineA = Offset(
+              existing.position.dx -
+                  math.cos(existing.rotation * math.pi / 180) *
+                      existing.width /
+                      2,
+              existing.position.dy -
+                  math.sin(existing.rotation * math.pi / 180) *
+                      existing.width /
+                      2,
+            );
+            final lineB = Offset(
+              existing.position.dx +
+                  math.cos(existing.rotation * math.pi / 180) *
+                      existing.width /
+                      2,
+              existing.position.dy +
+                  math.sin(existing.rotation * math.pi / 180) *
+                      existing.width /
+                      2,
+            );
+            if (_segmentsOverlap(strokeA, strokeB, lineA, lineB)) {
+              erased.add(existing.id);
+            } else {
+              remaining.add(existing);
+            }
+          }
           final element = StageElement(
             id: _uuid.v4(),
             type: _armedTool!,
@@ -477,8 +512,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             height: _armedTool!.height,
           );
           _updateStage(_stage.copyWith(
-            elements: <StageElement>[..._stage.elements, element],
+            elements: <StageElement>[...remaining, element],
           ));
+          if (erased.isNotEmpty) {
+            setState(() {
+              _drawStart = null;
+              _drawCurrent = null;
+            });
+            return;
+          }
         }
       }
       setState(() {
@@ -488,6 +530,24 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       return;
     }
     setState(() => _draggingElement = false);
+  }
+
+  /// Новая линия стирает старую, только если она реально проходит НАД ней:
+  /// оба конца старой линии лежат близко к новому отрезку (не касание концами).
+  bool _segmentsOverlap(Offset p1, Offset p2, Offset p3, Offset p4) {
+    const snapTolerance = 0.25;
+    double distToSegment(Offset point, Offset a, Offset b) {
+      final ab = b - a;
+      final t = ((point.dx - a.dx) * ab.dx + (point.dy - a.dy) * ab.dy) /
+          (ab.dx * ab.dx + ab.dy * ab.dy);
+      final clamped = t.clamp(0.0, 1.0);
+      final proj = Offset(a.dx + ab.dx * clamped, a.dy + ab.dy * clamped);
+      return (point - proj).distance;
+    }
+
+    final d3 = distToSegment(p3, p1, p2);
+    final d4 = distToSegment(p4, p1, p2);
+    return d3 < snapTolerance && d4 < snapTolerance;
   }
 
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
