@@ -15,6 +15,7 @@ const _rescaledDefaultTypes = <StageElementType>{
   StageElementType.ipscStandartStack2,
   StageElementType.ipscMiniStack3,
   StageElementType.ipscMiniStack2,
+  StageElementType.swingPlatform,
 };
 
 StageElement _snapToCurrentDefault(StageElement element) {

@@ -13,6 +13,10 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
-socketserver.TCPServer.allow_reuse_address = True
-with socketserver.TCPServer(('0.0.0.0', 8080), NoCacheHandler) as httpd:
+class ThreadedServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+with ThreadedServer(('0.0.0.0', 8080), NoCacheHandler) as httpd:
     httpd.serve_forever()

@@ -40,6 +40,7 @@ enum StageElementType {
   curtainFrame3(PropCategory.visualBarriers, 'Рама для штор 3×2 м', 3.0, 2.0, Color(0xFFE8ECF2)),
   vbPallet(PropCategory.visualBarriers, 'Поддон', 1.20, 1.0, Color(0xFFC9A66B)),
   doorWindowSmall(PropCategory.visualBarriers, 'Декорация с окном', 1.0, 1.6, Color(0xFF252B36)),
+  swingPlatform(PropCategory.visualBarriers, 'Качель', 0.80, 0.55, Color(0xFF23232A)),
   faultLine(PropCategory.markers, 'Линия штрафных', 3.0, 0.05, Color(0xFFFFEB3B)),
   stopTape(PropCategory.markers, 'Стоп-лента', 1.5, 0.05, Color(0xFFE53935)),
   dashedLine(PropCategory.markers, 'Пунктирная линия', 1.5, 0.05, Color(0xFFEEEEEE)),

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -841,9 +842,9 @@ class _Perspective {
 
   static const double camHeight = 1.7;
   static const double camDepth = 52;
-  static const double stageHalfWidth = 20;
-  static const double corridorHalfWidth = 17;
-  static const double farY = 5;
+  static const double stageHalfWidth = 6;
+  static const double corridorHalfWidth = 5.1;
+  static const double farY = 38.75;
   static const double nearY = 50;
   static const double bermHeight = 2.5;
 
@@ -909,13 +910,21 @@ class _GalleryPainter3D extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final p = _Perspective(size, scale: cameraScale, offset: cameraOffset);
 
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = const Color(0xFF7A6A52),
-    );
+    // небо
+    final sky = Paint()
+      ..shader = ui.Gradient.linear(
+        Offset(0, 0),
+        Offset(0, p.horizonY),
+        <Color>[const Color(0xFF8FB8D8), const Color(0xFFD9E6EF)],
+      );
     canvas.drawRect(
       Rect.fromLTWH(0, 0, size.width, p.horizonY),
-      Paint()..color = const Color(0xFF5F5140),
+      sky,
+    );
+    // земля за валами
+    canvas.drawRect(
+      Rect.fromLTWH(0, p.horizonY, size.width, size.height - p.horizonY),
+      Paint()..color = const Color(0xFF7A6A52),
     );
 
     final dFar = p.dOf(_Perspective.farY);
@@ -931,15 +940,17 @@ class _GalleryPainter3D extends CustomPainter {
       farFloorR.dx,
       farFloorR.dy - p.heightPx(_Perspective.bermHeight, dFar),
     );
+    // дальний земляной вал (трава на склоне)
     final farPath = Path()
       ..moveTo(farFloorL.dx, farFloorL.dy)
       ..lineTo(farFloorR.dx, farFloorR.dy)
       ..lineTo(farTopR.dx, farTopR.dy)
       ..lineTo(farTopL.dx, farTopL.dy)
       ..close();
-    canvas.drawPath(farPath, Paint()..color = const Color(0xFF655641));
+    canvas.drawPath(farPath, Paint()..color = const Color(0xFF6B7A4A));
 
-    final sideWall = Paint()..color = const Color(0xFF6E5E48);
+    // боковые земляные валы
+    final bermSide = Paint()..color = const Color(0xFF77865A);
     for (final side in <double>[
       -_Perspective.stageHalfWidth,
       _Perspective.stageHalfWidth,
@@ -961,7 +972,7 @@ class _GalleryPainter3D extends CustomPainter {
         ..lineTo(farTop.dx, farTop.dy)
         ..lineTo(nearTop.dx, nearTop.dy)
         ..close();
-      canvas.drawPath(wallPath, sideWall);
+      canvas.drawPath(wallPath, bermSide);
     }
 
     final strip = Paint()..color = const Color(0xFF847458);
@@ -1245,6 +1256,9 @@ class _GalleryPainter3D extends CustomPainter {
           0.31,
           bodyAlpha: 0.35,
         );
+        break;
+      case StageElementType.swingPlatform:
+        _drawSwingPlatform(canvas, rect, isSelected);
         break;
       case StageElementType.roundPlate:
         _drawRoundPlate(canvas, rect, isSelected, Colors.white);
@@ -2081,6 +2095,119 @@ class _GalleryPainter3D extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1,
     );
+  }
+
+  void _drawSwingPlatform(Canvas canvas, Rect rect, bool isSelected) {
+    final cx = rect.center.dx;
+    final w = rect.width;
+    final h = rect.height;
+
+    final steelDark = Paint()
+      ..color = const Color(0xFF202024)
+      ..strokeWidth = math.max(w * 0.028, 1.5)
+      ..strokeCap = StrokeCap.round;
+    final steelMid = Paint()
+      ..color = const Color(0xFF35353D)
+      ..strokeWidth = math.max(w * 0.024, 1.2)
+      ..strokeCap = StrokeCap.round;
+    final steelBack = Paint()
+      ..color = const Color(0xFF4A4A52)
+      ..strokeWidth = math.max(w * 0.020, 1.0)
+      ..strokeCap = StrokeCap.round;
+
+    final flBase = Offset(rect.left + w * 0.12, rect.top + h * 0.80);
+    final frBase = Offset(rect.right - w * 0.12, rect.top + h * 0.80);
+    final blBase = Offset(rect.left + w * 0.20, rect.top + h * 0.52);
+    final brBase = Offset(rect.right - w * 0.20, rect.top + h * 0.52);
+
+    canvas.drawLine(blBase, brBase, steelBack);
+    canvas.drawLine(flBase, blBase, steelDark);
+    canvas.drawLine(frBase, brBase, steelDark);
+    canvas.drawLine(flBase, frBase, steelDark);
+
+    final flTop = Offset(rect.left + w * 0.20, rect.top + h * 0.24);
+    final frTop = Offset(rect.right - w * 0.20, rect.top + h * 0.24);
+    final blTop = Offset(rect.left + w * 0.24, rect.top + h * 0.18);
+    final brTop = Offset(rect.right - w * 0.24, rect.top + h * 0.18);
+
+    canvas.drawLine(blBase, blTop, steelBack);
+    canvas.drawLine(brBase, brTop, steelBack);
+    canvas.drawLine(flBase, flTop, steelDark);
+    canvas.drawLine(frBase, frTop, steelDark);
+
+    canvas.drawLine(flTop, Offset(rect.left + w * 0.30, rect.top + h * 0.78), steelMid);
+    canvas.drawLine(frTop, Offset(rect.right - w * 0.30, rect.top + h * 0.78), steelMid);
+    canvas.drawLine(blTop, Offset(rect.left + w * 0.32, rect.top + h * 0.54), steelBack);
+    canvas.drawLine(brTop, Offset(rect.right - w * 0.32, rect.top + h * 0.54), steelBack);
+
+    final chainColor = Paint()
+      ..color = const Color(0xFF5B5B66)
+      ..strokeWidth = math.max(w * 0.013, 1)
+      ..strokeCap = StrokeCap.round;
+
+    final pFL = Offset(rect.left + w * 0.26, rect.top + h * 0.40);
+    final pFR = Offset(rect.right - w * 0.26, rect.top + h * 0.40);
+    final pNL = Offset(rect.left + w * 0.20, rect.top + h * 0.47);
+    final pNR = Offset(rect.right - w * 0.20, rect.top + h * 0.47);
+
+    canvas.drawLine(blTop, pFL, chainColor);
+    canvas.drawLine(brTop, pFR, chainColor);
+    canvas.drawLine(flTop, pNL, chainColor);
+    canvas.drawLine(frTop, pNR, chainColor);
+
+    final slabBot = Paint()..color = const Color(0xFFC8892A);
+    final thickness = h * 0.022;
+    final slabPath = Path()
+      ..moveTo(pFL.dx, pFL.dy + thickness)
+      ..lineTo(pFR.dx, pFR.dy + thickness)
+      ..lineTo(pNR.dx, pNR.dy + thickness)
+      ..lineTo(pNL.dx, pNL.dy + thickness)
+      ..close();
+    canvas.drawPath(slabPath, slabBot);
+
+    final topPath = Path()
+      ..moveTo(pFL.dx, pFL.dy)
+      ..lineTo(pFR.dx, pFR.dy)
+      ..lineTo(pNR.dx, pNR.dy)
+      ..lineTo(pNL.dx, pNL.dy)
+      ..close();
+    canvas.drawPath(topPath, Paint()..color = const Color(0xFFE8A731));
+
+    final outline = Paint()
+      ..color = const Color(0xFF141414)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(w * 0.012, 1);
+    canvas.drawPath(slabPath, outline);
+    canvas.drawPath(topPath, outline);
+    canvas.drawLine(pNL, Offset(pNL.dx, pNL.dy + thickness), outline);
+    canvas.drawLine(pNR, Offset(pNR.dx, pNR.dy + thickness), outline);
+
+    final plankPaint = Paint()
+      ..color = const Color(0xFFB8811C)
+      ..strokeWidth = math.max(w * 0.009, 0.8);
+    for (var i = 1; i < 4; i++) {
+      final t = i / 4;
+      final a = Offset(
+        pFL.dx + (pNL.dx - pFL.dx) * t,
+        pFL.dy + (pNL.dy - pFL.dy) * t,
+      );
+      final b = Offset(
+        pFR.dx + (pNR.dx - pFR.dx) * t,
+        pFR.dy + (pNR.dy - pFR.dy) * t,
+      );
+      canvas.drawLine(a, b, plankPaint);
+    }
+
+    if (isSelected) {
+      canvas.drawRect(
+        rect.inflate(2),
+        Paint()
+          ..color = Colors.yellow
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+      _drawLabel(canvas, 'Качель', Offset(cx, rect.top - 14));
+    }
   }
 
   void _drawLabel(Canvas canvas, String text, Offset at) {
