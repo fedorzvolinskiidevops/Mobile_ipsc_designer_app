@@ -338,6 +338,41 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         }
         continue;
       }
+      if (spec.archetype == PropArchetype.stageFrame) {
+        final rot = element.rotation * math.pi / 180;
+        final cosR = math.cos(rot);
+        final sinR = math.sin(rot);
+        final hw = element.width / 2;
+        final hh = element.height / 2;
+        final corners = <Offset>[
+          p.floorPoint(
+            element.position.dx + (-hw * cosR - -hh * sinR),
+            element.position.dy + (-hw * sinR + -hh * cosR),
+          ),
+          p.floorPoint(
+            element.position.dx + (hw * cosR - -hh * sinR),
+            element.position.dy + (hw * sinR + -hh * cosR),
+          ),
+          p.floorPoint(
+            element.position.dx + (hw * cosR - hh * sinR),
+            element.position.dy + (hw * sinR + hh * cosR),
+          ),
+          p.floorPoint(
+            element.position.dx + (-hw * cosR - hh * sinR),
+            element.position.dy + (-hw * sinR + hh * cosR),
+          ),
+        ];
+        final poly = Path()
+          ..moveTo(corners[0].dx, corners[0].dy)
+          ..lineTo(corners[1].dx, corners[1].dy)
+          ..lineTo(corners[2].dx, corners[2].dy)
+          ..lineTo(corners[3].dx, corners[3].dy)
+          ..close();
+        if (poly.contains(point)) {
+          return element.id;
+        }
+        continue;
+      }
       final w = math.max(p.widthPx(element.width, d), 12.0);
       final h = math.max(p.heightPx(element.height, d), 16.0);
       final rect = Rect.fromLTWH(base.dx - w / 2, base.dy - h, w, h);
@@ -1278,6 +1313,11 @@ class _GalleryPainter3D extends CustomPainter {
       return;
     }
 
+    if (spec.archetype == PropArchetype.stageFrame) {
+      _drawStageFrame(canvas, p, element, isSelected);
+      return;
+    }
+
     if (spec.archetype == PropArchetype.floorDisc) {
       final radius = math.max(p.widthPx(element.width / 2, d), 3.0);
       canvas.drawCircle(base, radius, Paint()..color = spec.color);
@@ -1292,7 +1332,7 @@ class _GalleryPainter3D extends CustomPainter {
       if (spec == StageElementType.activatorPad) {
         final tp = TextPainter(
           text: TextSpan(
-            text: 'Активатор',
+            text: 'START',
             style: TextStyle(
               color: Colors.white,
               fontSize: math.max(radius * 0.34, 6),
@@ -1432,6 +1472,8 @@ class _GalleryPainter3D extends CustomPainter {
       case StageElementType.stopTape:
       case StageElementType.dashedLine:
       case StageElementType.activatorPad:
+      case StageElementType.squareStage:
+      case StageElementType.rectStage:
         break;
     }
 
@@ -2376,6 +2418,54 @@ class _GalleryPainter3D extends CustomPainter {
           ..strokeWidth = 2,
       );
       _drawLabel(canvas, element.type.label, Offset(rect.center.dx, rect.top - 14));
+    }
+  }
+
+  void _drawStageFrame(
+    Canvas canvas,
+    _Perspective p,
+    StageElement element,
+    bool isSelected,
+  ) {
+    final rot = element.rotation * math.pi / 180;
+    final cosR = math.cos(rot);
+    final sinR = math.sin(rot);
+    final hw = element.width / 2;
+    final hh = element.height / 2;
+    Offset corner(double lx, double ly) => p.floorPoint(
+          element.position.dx + (lx * cosR - ly * sinR),
+          element.position.dy + (lx * sinR + ly * cosR),
+        );
+    final c0 = corner(-hw, -hh);
+    final c1 = corner(hw, -hh);
+    final c2 = corner(hw, hh);
+    final c3 = corner(-hw, hh);
+    final paint = Paint()
+      ..color = element.type.color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = isSelected ? 4 : 2.5
+      ..strokeJoin = StrokeJoin.miter;
+    final frame = Path()
+      ..moveTo(c0.dx, c0.dy)
+      ..lineTo(c1.dx, c1.dy)
+      ..lineTo(c2.dx, c2.dy)
+      ..lineTo(c3.dx, c3.dy)
+      ..close();
+    canvas.drawPath(frame, paint);
+    if (isSelected) {
+      canvas.drawPath(
+        frame,
+        Paint()
+          ..color = Colors.yellow
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+      final top = c0.dy < c1.dy ? c0 : c1;
+      _drawLabel(
+        canvas,
+        element.type.label,
+        Offset((c0.dx + c1.dx + c2.dx + c3.dx) / 4, top.dy - 14),
+      );
     }
   }
 

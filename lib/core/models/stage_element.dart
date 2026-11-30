@@ -21,7 +21,7 @@ enum StageElementType {
   roundPlateNs(PropCategory.steel, 'Круглая тарелка NS', 0.30, 0.36, Color(0xFFD32F2F)),
   squarePlate(PropCategory.steel, 'Квадратная тарелка', 0.30, 0.36, Color(0xFFCFD8DC)),
   squarePlateNs(PropCategory.steel, 'Квадратная тарелка NS', 0.30, 0.36, Color(0xFFD32F2F)),
-  activatorPad(PropCategory.movers, 'Активатор', 0.175, 0.125, Color(0xFFD32F2F)),
+  activatorPad(PropCategory.markers, 'START', 0.175, 0.125, Color(0xFFD32F2F)),
   moverTarget(PropCategory.movers, 'Качающаяся мишень', 1.0, 1.0, Color(0xFFFFFFFF)),
   upDownTarget(PropCategory.movers, 'Up-Down', 0.90, 1.50, Color(0xFFFFFFFF)),
   vbBarrel(PropCategory.visualBarriers, 'Бочка', 0.60, 0.90, Color(0xFF2E5E96)),
@@ -36,7 +36,9 @@ enum StageElementType {
   swingPlatform(PropCategory.visualBarriers, 'Качель', 0.80, 0.55, Color(0xFF23232A)),
   faultLine(PropCategory.markers, 'Жёлтая линия', 3.0, 0.05, Color(0xFFFFEB3B)),
   stopTape(PropCategory.markers, 'Красная линия', 1.5, 0.05, Color(0xFFE53935)),
-  dashedLine(PropCategory.markers, 'Пунктирная линия', 1.5, 0.05, Color(0xFFEEEEEE));
+  dashedLine(PropCategory.markers, 'Пунктирная линия', 1.5, 0.05, Color(0xFFEEEEEE)),
+  squareStage(PropCategory.markers, 'Квадратный стейдж', 1.0, 1.0, Color(0xFFE53935)),
+  rectStage(PropCategory.markers, 'Прямоугольный стейдж', 1.0, 3.0, Color(0xFFE53935));
 
   const StageElementType(
     this.category,
@@ -63,11 +65,18 @@ enum StageElementType {
     const floorDiscs = <StageElementType>{
       activatorPad,
     };
+    const stageFrames = <StageElementType>{
+      squareStage,
+      rectStage,
+    };
     if (floorLines.contains(this)) {
       return PropArchetype.floorLine;
     }
     if (floorDiscs.contains(this)) {
       return PropArchetype.floorDisc;
+    }
+    if (stageFrames.contains(this)) {
+      return PropArchetype.stageFrame;
     }
     return PropArchetype.billboard;
   }

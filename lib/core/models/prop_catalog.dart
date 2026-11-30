@@ -10,4 +10,4 @@ enum PropCategory {
   final String label;
 }
 
-enum PropArchetype { billboard, floorDisc, floorLine }
+enum PropArchetype { billboard, floorDisc, floorLine, stageFrame }
