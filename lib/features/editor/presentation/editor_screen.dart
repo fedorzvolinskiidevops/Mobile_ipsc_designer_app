@@ -887,6 +887,44 @@ class _Perspective {
   double heightPx(double meters, double d) => kv * meters / d * scale;
 
   double widthPx(double meters, double d) => kx * meters / d * scale;
+
+  /// Экранная позиция точки, стоящей на полу в (x, y) на высоте z метров.
+  /// Честная перспектива камеры на высоте camHeight: масштаб сужается с ростом z.
+  Offset pointAt(double x, double y, double z) {
+    final d = dOf(y);
+    final px = size.width / 2 + kx * x / d;
+    final py = horizonY + kv * (camHeight - z) / d;
+    return Offset(px * scale + offset.dx, py * scale + offset.dy);
+  }
+
+  /// Высота в пикселях отрезка [z; z+meters] на глубине y.
+  double heightPxAt(double meters, double y, double z) {
+    final d = dOf(y);
+    return (kv * meters / d) * scale;
+  }
+
+  double widthScale(double y) => kx / dOf(y) * scale;
+
+  /// 8 углов параллелепипеда (широта x, глубина y, высота z) в экранных координатах.
+  /// Порядок: 4 нижних (fl, fr, bl, br), 4 верхних (fl, fr, bl, br).
+  List<Offset> box3D(
+    double cx,
+    double cy,
+    double halfW,
+    double depth,
+    double height,
+  ) {
+    return <Offset>[
+      pointAt(cx - halfW, cy + depth, 0),
+      pointAt(cx + halfW, cy + depth, 0),
+      pointAt(cx - halfW, cy - depth, 0),
+      pointAt(cx + halfW, cy - depth, 0),
+      pointAt(cx - halfW, cy + depth, height),
+      pointAt(cx + halfW, cy + depth, height),
+      pointAt(cx - halfW, cy - depth, height),
+      pointAt(cx + halfW, cy - depth, height),
+    ];
+  }
 }
 
 class _GalleryPainter3D extends CustomPainter {
@@ -927,45 +965,32 @@ class _GalleryPainter3D extends CustomPainter {
       Paint()..color = const Color(0xFF7A6A52),
     );
 
-    final dFar = p.dOf(_Perspective.farY);
     final farFloorL =
         p.floorPoint(-_Perspective.stageHalfWidth, _Perspective.farY);
     final farFloorR =
         p.floorPoint(_Perspective.stageHalfWidth, _Perspective.farY);
-    final farTopL = Offset(
-      farFloorL.dx,
-      farFloorL.dy - p.heightPx(_Perspective.bermHeight, dFar),
+    final farTopL = p.pointAt(
+      -_Perspective.stageHalfWidth * 1.13,
+      _Perspective.farY,
+      _Perspective.bermHeight,
     );
-    final farTopR = Offset(
-      farFloorR.dx,
-      farFloorR.dy - p.heightPx(_Perspective.bermHeight, dFar),
+    final farTopR = p.pointAt(
+      _Perspective.stageHalfWidth * 1.13,
+      _Perspective.farY,
+      _Perspective.bermHeight,
     );
-    // дальний земляной вал (трава на склоне)
-    final farPath = Path()
-      ..moveTo(farFloorL.dx, farFloorL.dy)
-      ..lineTo(farFloorR.dx, farFloorR.dy)
-      ..lineTo(farTopR.dx, farTopR.dy)
-      ..lineTo(farTopL.dx, farTopL.dy)
-      ..close();
-    canvas.drawPath(farPath, Paint()..color = const Color(0xFF6B7A4A));
 
-    // боковые земляные валы
+    // боковые земляные валы (рисуются первыми, дальний вал их перекроет)
     final bermSide = Paint()..color = const Color(0xFF77865A);
     for (final side in <double>[
       -_Perspective.stageHalfWidth,
       _Perspective.stageHalfWidth,
     ]) {
-      final dNear = p.dOf(_Perspective.nearY);
       final nearFloor = p.floorPoint(side, _Perspective.nearY);
       final farFloor = p.floorPoint(side, _Perspective.farY);
-      final nearTop = Offset(
-        nearFloor.dx,
-        nearFloor.dy - p.heightPx(_Perspective.bermHeight, dNear),
-      );
-      final farTop = Offset(
-        farFloor.dx,
-        farFloor.dy - p.heightPx(_Perspective.bermHeight, dFar),
-      );
+      final nearTop =
+          p.pointAt(side * 1.13, _Perspective.nearY, _Perspective.bermHeight);
+      final farTop = p.pointAt(side * 1.13, _Perspective.farY, _Perspective.bermHeight);
       final wallPath = Path()
         ..moveTo(nearFloor.dx, nearFloor.dy)
         ..lineTo(farFloor.dx, farFloor.dy)
@@ -974,6 +999,15 @@ class _GalleryPainter3D extends CustomPainter {
         ..close();
       canvas.drawPath(wallPath, bermSide);
     }
+
+    // дальний земляной вал (трава на склоне) — поверх боковых, торцы скрыты
+    final farPath = Path()
+      ..moveTo(farFloorL.dx, farFloorL.dy)
+      ..lineTo(farFloorR.dx, farFloorR.dy)
+      ..lineTo(farTopR.dx, farTopR.dy)
+      ..lineTo(farTopL.dx, farTopL.dy)
+      ..close();
+    canvas.drawPath(farPath, Paint()..color = const Color(0xFF6B7A4A));
 
     final strip = Paint()..color = const Color(0xFF847458);
     for (final pair in <List<double>>[
@@ -1033,7 +1067,11 @@ class _GalleryPainter3D extends CustomPainter {
     final sorted = [...elements]
       ..sort((a, b) => a.position.dy.compareTo(b.position.dy));
     for (final element in sorted) {
-      _drawElement(canvas, p, element);
+      try {
+        _drawElement(canvas, p, element);
+      } catch (_) {
+        // отдельный элемент не должен ронять всю отрисовку сцены
+      }
     }
 
     final start = previewStart;
@@ -1131,8 +1169,11 @@ class _GalleryPainter3D extends CustomPainter {
     }
 
     final w = math.max(p.widthPx(element.width, d), 6.0);
-    final h = math.max(p.heightPx(element.height, d), 8.0);
-    final rect = Rect.fromLTWH(base.dx - w / 2, base.dy - h, w, h);
+    final baseBottom = p.pointAt(element.position.dx, element.position.dy, 0);
+    final baseTop =
+        p.pointAt(element.position.dx, element.position.dy, element.height);
+    final h = math.max(baseBottom.dy - baseTop.dy, 8.0);
+    final rect = Rect.fromLTWH(base.dx - w / 2, baseBottom.dy - h, w, h);
     final border = Paint()
       ..color = Colors.black54
       ..style = PaintingStyle.stroke
@@ -1196,16 +1237,16 @@ class _GalleryPainter3D extends CustomPainter {
         );
         break;
       case StageElementType.ipscStandartStack3:
-        _drawIpscStack(canvas, rect, isSelected, 3, true);
+        _drawIpscStack3D(canvas, rect, p, element, isSelected, 3, true);
         break;
       case StageElementType.ipscStandartStack2:
-        _drawIpscStack(canvas, rect, isSelected, 2, true);
+        _drawIpscStack3D(canvas, rect, p, element, isSelected, 2, true);
         break;
       case StageElementType.ipscMiniStack3:
-        _drawIpscStack(canvas, rect, isSelected, 3, false);
+        _drawIpscStack3D(canvas, rect, p, element, isSelected, 3, false);
         break;
       case StageElementType.ipscMiniStack2:
-        _drawIpscStack(canvas, rect, isSelected, 2, false);
+        _drawIpscStack3D(canvas, rect, p, element, isSelected, 2, false);
         break;
       case StageElementType.moverTarget:
         _drawMoverTarget(canvas, rect, isSelected);
@@ -1214,37 +1255,37 @@ class _GalleryPainter3D extends CustomPainter {
         _drawUpDownTarget(canvas, rect, isSelected);
         break;
       case StageElementType.vbBarrel:
-        _drawDrum(canvas, rect, openTop: false);
+        _drawDrum3D(canvas, rect, p, element, isSelected, openTop: false);
         break;
       case StageElementType.vbBarrelDouble:
-        _drawDoubleDrum(canvas, rect);
+        _drawDrum3D(canvas, rect, p, element, isSelected, openTop: false);
         break;
       case StageElementType.vbBarrelOpen:
-        _drawDrum(canvas, rect, openTop: true);
+        _drawDrum3D(canvas, rect, p, element, isSelected, openTop: true);
         break;
       case StageElementType.vbBarrier05:
       case StageElementType.vbBarrierSq05:
       case StageElementType.vbBarrier1:
       case StageElementType.vbBarrier2:
       case StageElementType.vbBarrier3:
-        _drawVisualBarrier(canvas, rect, isSelected);
+        _drawVisualBarrier3D(canvas, rect, p, element, isSelected);
         break;
       case StageElementType.wheelLarge:
-        _drawWheelStack(canvas, rect, 1, isSelected);
+        _drawWheelStack3D(canvas, rect, p, element, 1, isSelected);
         break;
       case StageElementType.wheelStack5:
-        _drawWheelStack(canvas, rect, 5, isSelected);
+        _drawWheelStack3D(canvas, rect, p, element, 5, isSelected);
         break;
       case StageElementType.wheelStack8:
-        _drawWheelStack(canvas, rect, 8, isSelected);
+        _drawWheelStack3D(canvas, rect, p, element, 8, isSelected);
         break;
       case StageElementType.curtainFrame1:
       case StageElementType.curtainFrame2:
       case StageElementType.curtainFrame3:
-        _drawCurtainFrame(canvas, rect, isSelected);
+        _drawCurtainFrame3D(canvas, rect, p, element, isSelected);
         break;
       case StageElementType.vbPallet:
-        _drawVbPallet(canvas, rect, isSelected);
+        _drawVbPallet3D(canvas, rect, p, element, isSelected);
         break;
       case StageElementType.doorWindowSmall:
         _drawDarkPanelRect(
@@ -1258,7 +1299,7 @@ class _GalleryPainter3D extends CustomPainter {
         );
         break;
       case StageElementType.swingPlatform:
-        _drawSwingPlatform(canvas, rect, isSelected);
+        _drawSwingPlatform3D(canvas, rect, p, element, isSelected);
         break;
       case StageElementType.roundPlate:
         _drawRoundPlate(canvas, rect, isSelected, Colors.white);
@@ -1700,108 +1741,6 @@ class _GalleryPainter3D extends CustomPainter {
     }
   }
 
-  void _drawIpscStack(
-    Canvas canvas,
-    Rect rect,
-    bool isSelected,
-    int count,
-    bool isStandart,
-  ) {
-    final legW = math.max(rect.width * 0.045, 1.2);
-    final legPaint = Paint()..color = _cardOutline;
-    final insetX = rect.width * 0.12;
-    final legH = rect.height * 0.055;
-    final cardsZoneTop = rect.top + rect.height * 0.02;
-    final cardsZoneH = rect.height * 0.98 - legH;
-    final plateH = cardsZoneH / count;
-    final plateW = rect.width * 0.94;
-    final plateCx = rect.center.dx;
-    final cutX = plateW * 0.28;
-    final cutY = plateH * 0.27;
-    final legLeftX = rect.left + insetX + legW / 2;
-    final legRightX = rect.right - insetX - legW / 2;
-    canvas.drawLine(
-      Offset(legLeftX, cardsZoneTop),
-      Offset(legLeftX, rect.bottom - legH),
-      legPaint,
-    );
-    canvas.drawLine(
-      Offset(legRightX, cardsZoneTop),
-      Offset(legRightX, rect.bottom - legH),
-      legPaint,
-    );
-    canvas.drawLine(
-      Offset(rect.left + insetX, rect.bottom - legH),
-      Offset(rect.right - insetX, rect.bottom - legH),
-      legPaint,
-    );
-    final plateHpx = plateH;
-    final outline = Paint()
-      ..color = _cardOutline
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = isSelected ? 2 : 1.2;
-    for (var i = 0; i < count; i++) {
-      final plateCenterY = cardsZoneTop + plateHpx * (i + 0.5);
-      final plateRect = Rect.fromCenter(
-        center: Offset(plateCx, plateCenterY),
-        width: plateW,
-        height: plateHpx,
-      );
-      final shape = Path()
-        ..moveTo(plateRect.left + cutX, plateRect.top)
-        ..lineTo(plateRect.right - cutX, plateRect.top)
-        ..lineTo(plateRect.right, plateRect.top + cutY)
-        ..lineTo(plateRect.right, plateRect.bottom - cutY)
-        ..lineTo(plateRect.right - cutX, plateRect.bottom)
-        ..lineTo(plateRect.left + cutX, plateRect.bottom)
-        ..lineTo(plateRect.left, plateRect.bottom - cutY)
-        ..lineTo(plateRect.left, plateRect.top + cutY)
-        ..close();
-      canvas.drawPath(shape, Paint()..color = Colors.white);
-      canvas.drawPath(shape, outline);
-      if (isStandart && count == 3) {
-        final zoneInset = plateW * 0.13;
-        final zone = Path()
-          ..moveTo(plateRect.left + zoneInset * 1.6, plateRect.top + cutY * 0.45)
-          ..lineTo(
-            plateRect.right - zoneInset * 1.6,
-            plateRect.top + cutY * 0.45,
-          )
-          ..lineTo(
-            plateRect.right - zoneInset,
-            plateRect.top + cutY + plateRect.height * 0.1,
-          )
-          ..lineTo(
-            plateRect.right - zoneInset,
-            plateRect.bottom - cutY - plateRect.height * 0.1,
-          )
-          ..lineTo(
-            plateRect.right - zoneInset * 1.6,
-            plateRect.bottom - cutY * 0.45,
-          )
-          ..lineTo(
-            plateRect.left + zoneInset * 1.6,
-            plateRect.bottom - cutY * 0.45,
-          )
-          ..lineTo(
-            plateRect.left + zoneInset,
-            plateRect.bottom - cutY - plateRect.height * 0.1,
-          )
-          ..lineTo(
-            plateRect.left + zoneInset,
-            plateRect.top + cutY + plateRect.height * 0.1,
-          )
-          ..close();
-        canvas.drawPath(
-          zone,
-          Paint()
-            ..color = Colors.black26
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1,
-        );
-      }
-    }
-  }
 
   void _drawUpDownTarget(Canvas canvas, Rect rect, bool isSelected) {
     final cx = rect.center.dx;
@@ -1872,190 +1811,6 @@ class _GalleryPainter3D extends CustomPainter {
     );
   }
 
-  static const Color _drumBody = Color(0xFF2E5E96);
-  static const Color _drumRim = Color(0xFF5B8FD9);
-  static const Color _drumOpening = Color(0xFF14141A);
-  static const Color _barrierFill = Color(0xFFD6DCE5);
-  static const Color _barrierEdge = Color(0xFFE8ECF2);
-  static const Color _tire = Color(0xFF23232A);
-
-  void _drawDrumSegment(
-    Canvas canvas,
-    Rect body,
-    Offset topCenter,
-    double topH,
-    bool openTop,
-  ) {
-    final drum = RRect.fromRectAndCorners(
-      body,
-      topLeft: Radius.circular(body.width * 0.12),
-      topRight: Radius.circular(body.width * 0.12),
-      bottomLeft: Radius.circular(body.width * 0.12),
-      bottomRight: Radius.circular(body.width * 0.12),
-    );
-    canvas.drawRRect(drum, Paint()..color = _drumBody);
-    canvas.drawRRect(
-      drum,
-      Paint()
-        ..color = _cardOutline
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2,
-    );
-    final rim = Rect.fromCenter(center: topCenter, width: body.width * 0.92, height: topH);
-    canvas.drawOval(rim, Paint()..color = _drumRim);
-    canvas.drawOval(
-      rim,
-      Paint()
-        ..color = _cardOutline
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
-    if (openTop) {
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: topCenter,
-          width: body.width * 0.68,
-          height: topH * 0.62,
-        ),
-        Paint()..color = _drumOpening,
-      );
-    }
-  }
-
-  void _drawDrum(Canvas canvas, Rect rect, {required bool openTop}) {
-    final topH = rect.width * 0.20;
-    final bodyTop = rect.top + topH / 2;
-    final body = Rect.fromLTWH(
-      rect.left,
-      bodyTop,
-      rect.width,
-      rect.height - (bodyTop - rect.top) - rect.width * 0.06,
-    );
-    _drawDrumSegment(
-      canvas,
-      body,
-      Offset(rect.center.dx, rect.top + topH / 2),
-      topH,
-      openTop,
-    );
-  }
-
-  void _drawDoubleDrum(Canvas canvas, Rect rect) {
-    final inset = (rect.width - rect.width * 0.72) / 2;
-    final topH = rect.width * 0.72 * 0.22;
-    final segH = rect.height / 2;
-    _drawDrumSegment(
-      canvas,
-      Rect.fromLTWH(
-        rect.left + inset,
-        rect.top + topH / 2,
-        rect.width * 0.72,
-        segH - topH / 2 - rect.width * 0.05,
-      ),
-      Offset(rect.center.dx, rect.top + topH / 2),
-      topH,
-      false,
-    );
-    _drawDrumSegment(
-      canvas,
-      Rect.fromLTWH(
-        rect.left + inset,
-        rect.top + segH + topH / 2,
-        rect.width * 0.72,
-        segH - topH / 2 - rect.width * 0.05,
-      ),
-      Offset(rect.center.dx, rect.top + segH + topH / 2),
-      topH,
-      false,
-    );
-  }
-
-  void _drawVisualBarrier(Canvas canvas, Rect rect, bool isSelected) {
-    canvas.drawRect(
-      rect,
-      Paint()..color = _barrierFill.withValues(alpha: 0.22),
-    );
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..color = _barrierEdge
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 3 : 2,
-    );
-  }
-
-  void _drawWheelStack(Canvas canvas, Rect rect, int count, bool isSelected) {
-    final tireH = rect.height / count;
-    final tirePaint = Paint()
-      ..color = _tire
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = tireH * 0.52;
-    final outline = Paint()
-      ..color = _cardOutline
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    for (var i = 0; i < count; i++) {
-      final centerY = rect.bottom - tireH * (i + 0.5);
-      final tire = Rect.fromCenter(
-        center: Offset(rect.center.dx, centerY),
-        width: rect.width * 0.94,
-        height: tireH * 0.82,
-      );
-      canvas.drawOval(tire, tirePaint);
-      canvas.drawOval(tire, outline);
-    }
-  }
-
-  void _drawCurtainFrame(Canvas canvas, Rect rect, bool isSelected) {
-    canvas.drawRect(
-      rect,
-      Paint()..color = _barrierFill.withValues(alpha: 0.16),
-    );
-    final stripe = Paint()
-      ..color = _barrierEdge
-      ..strokeWidth = math.max(rect.width * 0.02, 1);
-    final stripes = ((rect.width / rect.height) * 8).round().clamp(4, 14);
-    final inset = rect.width * 0.06;
-    for (var i = 1; i < stripes; i++) {
-      final x = rect.left + inset + (rect.width - inset * 2) * i / stripes;
-      canvas.drawLine(
-        Offset(x, rect.top + rect.height * 0.03),
-        Offset(x, rect.bottom - rect.height * 0.03),
-        stripe,
-      );
-    }
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..color = _barrierEdge
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 3 : 2,
-    );
-  }
-
-  void _drawVbPallet(Canvas canvas, Rect rect, bool isSelected) {
-    canvas.drawRect(rect, Paint()..color = const Color(0xFFC9A66B));
-    canvas.drawRect(rect, Paint()..color = const Color(0xFF8D6E63));
-    final gap = Paint()
-      ..color = const Color(0xFF6D4C41)
-      ..strokeWidth = math.max(rect.height * 0.035, 1.5);
-    for (var i = 1; i < 5; i++) {
-      final y = rect.top + rect.height * i / 5;
-      canvas.drawLine(
-        Offset(rect.left + rect.width * 0.04, y),
-        Offset(rect.right - rect.width * 0.04, y),
-        gap,
-      );
-    }
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..color = _cardOutline
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 2.5 : 1.2,
-    );
-  }
-
   void _drawDarkPanelRect(
     Canvas canvas,
     Rect rect,
@@ -2097,103 +1852,98 @@ class _GalleryPainter3D extends CustomPainter {
     );
   }
 
-  void _drawSwingPlatform(Canvas canvas, Rect rect, bool isSelected) {
-    final cx = rect.center.dx;
-    final w = rect.width;
-    final h = rect.height;
+  void _drawSwingPlatform3D(
+    Canvas canvas,
+    Rect rect,
+    _Perspective p,
+    StageElement element,
+    bool isSelected,
+  ) {
+    final x = element.position.dx;
+    final y = element.position.dy;
+    final halfW = element.width / 2;
+    final depth = element.width / 3;
+
+    final flB = p.pointAt(x - halfW * 0.8, y + depth, 0);
+    final frB = p.pointAt(x + halfW * 0.8, y + depth, 0);
+    final blB = p.pointAt(x - halfW, y - depth, 0);
+    final brB = p.pointAt(x + halfW, y - depth, 0);
 
     final steelDark = Paint()
       ..color = const Color(0xFF202024)
-      ..strokeWidth = math.max(w * 0.028, 1.5)
-      ..strokeCap = StrokeCap.round;
-    final steelMid = Paint()
-      ..color = const Color(0xFF35353D)
-      ..strokeWidth = math.max(w * 0.024, 1.2)
+      ..strokeWidth = math.max(0.05 * p.widthScale(y), 1.2)
       ..strokeCap = StrokeCap.round;
     final steelBack = Paint()
       ..color = const Color(0xFF4A4A52)
-      ..strokeWidth = math.max(w * 0.020, 1.0)
+      ..strokeWidth = math.max(0.04 * p.widthScale(y), 1.0)
       ..strokeCap = StrokeCap.round;
-
-    final flBase = Offset(rect.left + w * 0.12, rect.top + h * 0.80);
-    final frBase = Offset(rect.right - w * 0.12, rect.top + h * 0.80);
-    final blBase = Offset(rect.left + w * 0.20, rect.top + h * 0.52);
-    final brBase = Offset(rect.right - w * 0.20, rect.top + h * 0.52);
-
-    canvas.drawLine(blBase, brBase, steelBack);
-    canvas.drawLine(flBase, blBase, steelDark);
-    canvas.drawLine(frBase, brBase, steelDark);
-    canvas.drawLine(flBase, frBase, steelDark);
-
-    final flTop = Offset(rect.left + w * 0.20, rect.top + h * 0.24);
-    final frTop = Offset(rect.right - w * 0.20, rect.top + h * 0.24);
-    final blTop = Offset(rect.left + w * 0.24, rect.top + h * 0.18);
-    final brTop = Offset(rect.right - w * 0.24, rect.top + h * 0.18);
-
-    canvas.drawLine(blBase, blTop, steelBack);
-    canvas.drawLine(brBase, brTop, steelBack);
-    canvas.drawLine(flBase, flTop, steelDark);
-    canvas.drawLine(frBase, frTop, steelDark);
-
-    canvas.drawLine(flTop, Offset(rect.left + w * 0.30, rect.top + h * 0.78), steelMid);
-    canvas.drawLine(frTop, Offset(rect.right - w * 0.30, rect.top + h * 0.78), steelMid);
-    canvas.drawLine(blTop, Offset(rect.left + w * 0.32, rect.top + h * 0.54), steelBack);
-    canvas.drawLine(brTop, Offset(rect.right - w * 0.32, rect.top + h * 0.54), steelBack);
-
     final chainColor = Paint()
       ..color = const Color(0xFF5B5B66)
-      ..strokeWidth = math.max(w * 0.013, 1)
+      ..strokeWidth = math.max(0.022 * p.widthScale(y), 0.8)
       ..strokeCap = StrokeCap.round;
 
-    final pFL = Offset(rect.left + w * 0.26, rect.top + h * 0.40);
-    final pFR = Offset(rect.right - w * 0.26, rect.top + h * 0.40);
-    final pNL = Offset(rect.left + w * 0.20, rect.top + h * 0.47);
-    final pNR = Offset(rect.right - w * 0.20, rect.top + h * 0.47);
+    final mastTopZ = element.height;
+    final flT = p.pointAt(x - halfW * 0.8, y + depth, mastTopZ);
+    final frT = p.pointAt(x + halfW * 0.8, y + depth, mastTopZ);
+    final blT = p.pointAt(x - halfW, y - depth, mastTopZ);
+    final brT = p.pointAt(x + halfW, y - depth, mastTopZ);
 
-    canvas.drawLine(blTop, pFL, chainColor);
-    canvas.drawLine(brTop, pFR, chainColor);
-    canvas.drawLine(flTop, pNL, chainColor);
-    canvas.drawLine(frTop, pNR, chainColor);
+    canvas.drawLine(blB, blT, steelBack);
+    canvas.drawLine(brB, brT, steelBack);
+    canvas.drawLine(blB, flB, steelDark);
+    canvas.drawLine(brB, frB, steelDark);
+    canvas.drawLine(flB, frB, steelDark);
 
-    final slabBot = Paint()..color = const Color(0xFFC8892A);
-    final thickness = h * 0.022;
-    final slabPath = Path()
-      ..moveTo(pFL.dx, pFL.dy + thickness)
-      ..lineTo(pFR.dx, pFR.dy + thickness)
-      ..lineTo(pNR.dx, pNR.dy + thickness)
-      ..lineTo(pNL.dx, pNL.dy + thickness)
+    canvas.drawLine(flB, flT, steelDark);
+    canvas.drawLine(frB, frT, steelDark);
+
+
+    final platZ = element.height * 0.42;
+    final platHalf = halfW * 0.72;
+    final pFl = p.pointAt(x - platHalf, y + depth * 0.6, platZ);
+    final pFr = p.pointAt(x + platHalf, y + depth * 0.6, platZ);
+    final pBl = p.pointAt(x - platHalf, y - depth * 0.6, platZ);
+    final pBr = p.pointAt(x + platHalf, y - depth * 0.6, platZ);
+    final platTh = element.height * 0.05;
+    final pFlT = p.pointAt(x - platHalf, y + depth * 0.6, platZ + platTh);
+    final pFrT = p.pointAt(x + platHalf, y + depth * 0.6, platZ + platTh);
+    final pBlT = p.pointAt(x - platHalf, y - depth * 0.6, platZ + platTh);
+    final pBrT = p.pointAt(x + platHalf, y - depth * 0.6, platZ + platTh);
+
+    canvas.drawLine(blT, pBl, chainColor);
+    canvas.drawLine(brT, pBr, chainColor);
+    canvas.drawLine(flT, pFl, chainColor);
+    canvas.drawLine(frT, pFr, chainColor);
+
+    final slabFront = Path()
+      ..moveTo(pFlT.dx, pFlT.dy)
+      ..lineTo(pFrT.dx, pFrT.dy)
+      ..lineTo(pFr.dx, pFr.dy)
+      ..lineTo(pFl.dx, pFl.dy)
       ..close();
-    canvas.drawPath(slabPath, slabBot);
-
-    final topPath = Path()
-      ..moveTo(pFL.dx, pFL.dy)
-      ..lineTo(pFR.dx, pFR.dy)
-      ..lineTo(pNR.dx, pNR.dy)
-      ..lineTo(pNL.dx, pNL.dy)
+    canvas.drawPath(slabFront, Paint()..color = const Color(0xFFC8892A));
+    final slabTop = Path()
+      ..moveTo(pFlT.dx, pFlT.dy)
+      ..lineTo(pFrT.dx, pFrT.dy)
+      ..lineTo(pBrT.dx, pBrT.dy)
+      ..lineTo(pBlT.dx, pBlT.dy)
       ..close();
-    canvas.drawPath(topPath, Paint()..color = const Color(0xFFE8A731));
-
-    final outline = Paint()
-      ..color = const Color(0xFF141414)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(w * 0.012, 1);
-    canvas.drawPath(slabPath, outline);
-    canvas.drawPath(topPath, outline);
-    canvas.drawLine(pNL, Offset(pNL.dx, pNL.dy + thickness), outline);
-    canvas.drawLine(pNR, Offset(pNR.dx, pNR.dy + thickness), outline);
+    canvas.drawPath(slabTop, Paint()..color = const Color(0xFFE8A731));
+    canvas.drawPath(slabTop, Paint()..color = const Color(0xFF141414)..style = PaintingStyle.stroke..strokeWidth = 1);
+    canvas.drawPath(slabFront, Paint()..color = const Color(0xFF141414)..style = PaintingStyle.stroke..strokeWidth = 1);
 
     final plankPaint = Paint()
       ..color = const Color(0xFFB8811C)
-      ..strokeWidth = math.max(w * 0.009, 0.8);
+      ..strokeWidth = 1;
     for (var i = 1; i < 4; i++) {
       final t = i / 4;
       final a = Offset(
-        pFL.dx + (pNL.dx - pFL.dx) * t,
-        pFL.dy + (pNL.dy - pFL.dy) * t,
+        pFlT.dx + (pBlT.dx - pFlT.dx) * t,
+        pFlT.dy + (pBlT.dy - pFlT.dy) * t,
       );
       final b = Offset(
-        pFR.dx + (pNR.dx - pFR.dx) * t,
-        pFR.dy + (pNR.dy - pFR.dy) * t,
+        pFrT.dx + (pBrT.dx - pFrT.dx) * t,
+        pFrT.dy + (pBrT.dy - pFrT.dy) * t,
       );
       canvas.drawLine(a, b, plankPaint);
     }
@@ -2206,7 +1956,467 @@ class _GalleryPainter3D extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2,
       );
-      _drawLabel(canvas, 'Качель', Offset(cx, rect.top - 14));
+      _drawLabel(canvas, element.type.label, Offset(rect.center.dx, rect.top - 14));
+    }
+  }
+
+
+  void _drawIpscStack3D(
+    Canvas canvas,
+    Rect rect,
+    _Perspective p,
+    StageElement element,
+    bool isSelected,
+    int count,
+    bool isStandart,
+  ) {
+    final x = element.position.dx;
+    final y = element.position.dy;
+    final halfW = element.width / 2;
+    final legOffset = halfW * 0.86;
+    final steel = Paint()
+      ..color = const Color(0xFF3A3A42)
+      ..strokeWidth = math.max(0.03 * p.widthScale(y), 1.1)
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawLine(
+      p.pointAt(x - legOffset, y, 0),
+      p.pointAt(x - legOffset, y, element.height),
+      steel,
+    );
+    canvas.drawLine(
+      p.pointAt(x + legOffset, y, 0),
+      p.pointAt(x + legOffset, y, element.height),
+      steel,
+    );
+
+    final cardsTop = element.height * 0.04;
+    final cardsBot = element.height * 0.98;
+    final plateH = (cardsBot - cardsTop) / count;
+    final half = halfW * 0.92;
+    final left = p.pointAt(x - half, y, 0).dx;
+    final right = p.pointAt(x + half, y, 0).dx;
+
+    final outline = Paint()
+      ..color = const Color(0xFF141414)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.012 * p.widthScale(y), 0.8);
+
+    Offset octPoint(Offset c, Offset pt, double t) =>
+        Offset(c.dx + (pt.dx - c.dx) * t, c.dy + (pt.dy - c.dy) * t);
+
+    for (var i = 0; i < count; i++) {
+      final zB = cardsTop + plateH * i;
+      final zT = zB + plateH;
+      final top = p.pointAt(x, y, zT).dy;
+      final bottom = p.pointAt(x, y, zB).dy;
+      final h = bottom - top;
+      final w = right - left;
+      final cutW = w * 0.28;
+      final cutH = h * 0.27;
+
+      final pts = <Offset>[
+        Offset(left + cutW, top),
+        Offset(right - cutW, top),
+        Offset(right, top + cutH),
+        Offset(right, bottom - cutH),
+        Offset(right - cutW, bottom),
+        Offset(left + cutW, bottom),
+        Offset(left, bottom - cutH),
+        Offset(left, top + cutH),
+      ];
+      final center = Offset((left + right) / 2, (top + bottom) / 2);
+      final oct = Path()..moveTo(pts[0].dx, pts[0].dy);
+      for (var k = 1; k < pts.length; k++) {
+        oct.lineTo(pts[k].dx, pts[k].dy);
+      }
+      oct.close();
+      canvas.drawPath(oct, Paint()..color = Colors.white);
+      canvas.drawPath(oct, outline);
+
+      if (isStandart && count == 3) {
+        final inner = <Offset>[
+          for (final pt in pts) octPoint(center, pt, 0.68),
+        ];
+        final zone = Path()..moveTo(inner[0].dx, inner[0].dy);
+        for (var k = 1; k < inner.length; k++) {
+          zone.lineTo(inner[k].dx, inner[k].dy);
+        }
+        zone.close();
+        canvas.drawPath(
+          zone,
+          Paint()
+            ..color = Colors.black38
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.8,
+        );
+      }
+    }
+
+    if (isSelected) {
+      canvas.drawRect(
+        rect.inflate(2),
+        Paint()
+          ..color = Colors.yellow
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+      _drawLabel(canvas, element.type.label, Offset(rect.center.dx, rect.top - 14));
+    }
+  }
+
+  void _drawDrum3D(
+    Canvas canvas,
+    Rect rect,
+    _Perspective p,
+    StageElement element,
+    bool isSelected, {
+    required bool openTop,
+  }) {
+    final x = element.position.dx;
+    final y = element.position.dy;
+    final r = element.width / 2;
+    final h = element.height;
+    final outline = Paint()
+      ..color = const Color(0xFF141414)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.012 * p.widthScale(y), 0.9);
+
+    final leftPx = p.pointAt(x - r, y, 0).dx;
+    final rightPx = p.pointAt(x + r, y, 0).dx;
+    final topPx = p.pointAt(x, y, h).dy;
+    final bottomPx = p.pointAt(x, y, 0).dy;
+    final radiusPx = (rightPx - leftPx) / 2;
+    final ryPx = radiusPx * 0.32;
+
+    final bodyRect = Rect.fromLTWH(
+      leftPx,
+      topPx + ryPx,
+      rightPx - leftPx,
+      math.max(bottomPx - topPx - ryPx, 0),
+    );
+    final bodyPaint = Paint()
+      ..shader = ui.Gradient.linear(
+        Offset(leftPx, 0),
+        Offset(rightPx, 0),
+        <Color>[const Color(0xFF244B78), const Color(0xFF2E5E96), const Color(0xFF1D3F66)],
+        <double>[0.0, 0.5, 1.0],
+      );
+    canvas.drawRRect(
+      RRect.fromRectAndCorners(
+        bodyRect,
+        topLeft: Radius.circular(radiusPx * 0.18),
+        topRight: Radius.circular(radiusPx * 0.18),
+        bottomLeft: Radius.circular(radiusPx * 0.18),
+        bottomRight: Radius.circular(radiusPx * 0.18),
+      ),
+      bodyPaint,
+    );
+
+    for (final zFrac in <double>[0.30, 0.74]) {
+      final zy = p.pointAt(x, y, h * zFrac).dy;
+      canvas.drawLine(
+        Offset(leftPx, zy),
+        Offset(rightPx, zy),
+        Paint()..color = Colors.black38,
+      );
+    }
+
+    final centerX = (leftPx + rightPx) / 2;
+    final topCenter = Offset(centerX, topPx + ryPx);
+    final topEllipse = Rect.fromCenter(
+      center: topCenter,
+      width: radiusPx * 2,
+      height: ryPx * 2,
+    );
+    canvas.drawOval(
+      topEllipse,
+      Paint()..color = openTop ? const Color(0xFF14141A) : const Color(0xFF3D74B4),
+    );
+    canvas.drawOval(topEllipse, outline);
+
+    final bottomCenter = Offset(centerX, bottomPx - ryPx);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: bottomCenter,
+        width: radiusPx * 2,
+        height: ryPx * 2,
+      ),
+      bodyPaint,
+    );
+
+    canvas.drawRRect(
+      RRect.fromRectAndCorners(
+        bodyRect,
+        topLeft: Radius.circular(radiusPx * 0.18),
+        topRight: Radius.circular(radiusPx * 0.18),
+        bottomLeft: Radius.circular(radiusPx * 0.18),
+        bottomRight: Radius.circular(radiusPx * 0.18),
+      ),
+      outline,
+    );
+
+    if (isSelected) {
+      canvas.drawRect(
+        Rect.fromLTWH(leftPx - 2, topPx - 2, rightPx - leftPx + 4, bottomPx - topPx + 4),
+        Paint()
+          ..color = Colors.yellow
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+      _drawLabel(canvas, element.type.label, Offset(centerX, rect.top - 14));
+    }
+  }
+
+  
+  void _drawVisualBarrier3D(
+    Canvas canvas,
+    Rect rect,
+    _Perspective p,
+    StageElement element,
+    bool isSelected,
+  ) {
+    final x = element.position.dx;
+    final y = element.position.dy;
+    final halfW = element.width / 2;
+    final depth = element.width * 0.06;
+
+    final box = p.box3D(x, y, halfW, depth, element.height);
+    final frame = Paint()
+      ..color = const Color(0xFFD6DCE5).withValues(alpha: 0.30)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.05 * p.widthScale(y), 1.6);
+    final glass = Paint()..color = const Color(0xFFD6DCE5).withValues(alpha: 0.14);
+
+    final front = Path()
+      ..moveTo(box[0].dx, box[0].dy)
+      ..lineTo(box[1].dx, box[1].dy)
+      ..lineTo(box[5].dx, box[5].dy)
+      ..lineTo(box[4].dx, box[4].dy)
+      ..close();
+    canvas.drawPath(front, glass);
+    canvas.drawPath(front, frame);
+    final back = Path()
+      ..moveTo(box[2].dx, box[2].dy)
+      ..lineTo(box[3].dx, box[3].dy)
+      ..lineTo(box[7].dx, box[7].dy)
+      ..lineTo(box[6].dx, box[6].dy)
+      ..close();
+    canvas.drawPath(back, frame);
+    canvas.drawLine(box[0], box[4], frame);
+    canvas.drawLine(box[1], box[5], frame);
+    canvas.drawLine(box[2], box[6], frame);
+    canvas.drawLine(box[3], box[7], frame);
+    canvas.drawLine(box[4], box[5], frame);
+    canvas.drawLine(box[6], box[7], frame);
+    canvas.drawLine(box[0], box[1], frame);
+    canvas.drawLine(box[2], box[3], frame);
+    if (isSelected) {
+      canvas.drawRect(
+        rect.inflate(2),
+        Paint()
+          ..color = Colors.yellow
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+      _drawLabel(canvas, element.type.label, Offset(rect.center.dx, rect.top - 14));
+    }
+  }
+
+  void _drawWheelStack3D(
+    Canvas canvas,
+    Rect rect,
+    _Perspective p,
+    StageElement element,
+    int count,
+    bool isSelected,
+  ) {
+    final x = element.position.dx;
+    final y = element.position.dy;
+    final r = element.width / 2;
+    final outline = Paint()
+      ..color = const Color(0xFF141414)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.02 * p.widthScale(y), 1);
+    final tyre = Paint()..color = const Color(0xFF23232A);
+    final sideTyre = Paint()..color = const Color(0xFF17171C);
+
+    final depth = r * 0.9;
+    final stackH = element.height;
+    for (var i = 0; i < count; i++) {
+      final zBot = stackH * i / count + stackH * 0.03;
+      final zTop = stackH * (i + 1) / count - stackH * 0.03;
+      final flB = p.pointAt(x - r, y + depth * 0.4, zBot);
+      final frB = p.pointAt(x + r, y + depth * 0.4, zBot);
+      final blB = p.pointAt(x - r, y - depth * 0.4, zBot);
+      final flT = p.pointAt(x - r, y + depth * 0.4, zTop);
+      final frT = p.pointAt(x + r, y + depth * 0.4, zTop);
+      final blT = p.pointAt(x - r, y - depth * 0.4, zTop);
+      final brT = p.pointAt(x + r, y - depth * 0.4, zTop);
+      final leftFace = Path()
+        ..moveTo(blB.dx, blB.dy)
+        ..lineTo(flB.dx, flB.dy)
+        ..lineTo(flT.dx, flT.dy)
+        ..lineTo(blT.dx, blT.dy)
+        ..close();
+      canvas.drawPath(leftFace, sideTyre);
+      canvas.drawPath(leftFace, outline);
+      final frontFace = Path()
+        ..moveTo(flB.dx, flB.dy)
+        ..lineTo(frB.dx, frB.dy)
+        ..lineTo(frT.dx, frT.dy)
+        ..lineTo(flT.dx, flT.dy)
+        ..close();
+      canvas.drawPath(frontFace, tyre);
+      canvas.drawPath(frontFace, outline);
+      final topFace = Path()
+        ..moveTo(flT.dx, flT.dy)
+        ..lineTo(frT.dx, frT.dy)
+        ..lineTo(brT.dx, brT.dy)
+        ..lineTo(blT.dx, blT.dy)
+        ..close();
+      canvas.drawPath(topFace, tyre);
+      canvas.drawPath(topFace, outline);
+    }
+    if (isSelected) {
+      canvas.drawRect(
+        rect.inflate(2),
+        Paint()
+          ..color = Colors.yellow
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+      _drawLabel(canvas, element.type.label, Offset(rect.center.dx, rect.top - 14));
+    }
+  }
+
+  void _drawCurtainFrame3D(
+    Canvas canvas,
+    Rect rect,
+    _Perspective p,
+    StageElement element,
+    bool isSelected,
+  ) {
+    final x = element.position.dx;
+    final y = element.position.dy;
+    final halfW = element.width / 2;
+    final depth = element.width * 0.05;
+
+    final steel = Paint()
+      ..color = const Color(0xFF26262B)
+      ..strokeWidth = math.max(0.05 * p.widthScale(y), 1.4)
+      ..strokeCap = StrokeCap.round;
+
+    final fl = p.pointAt(x - halfW, y + depth, 0);
+    final fr = p.pointAt(x + halfW, y + depth, 0);
+    final flT = p.pointAt(x - halfW, y + depth, element.height);
+    final frT = p.pointAt(x + halfW, y + depth, element.height);
+    canvas.drawLine(fl, flT, steel);
+    canvas.drawLine(fr, frT, steel);
+    canvas.drawLine(flT, frT, steel);
+
+    final cloth = Paint()..color = const Color(0xFFE8ECF2).withValues(alpha: 0.55);
+    final clothOutline = Paint()
+      ..color = const Color(0xFF8A93A8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final topZ = element.height * 0.92;
+    final botZ = element.height * 0.08;
+    final cFl = p.pointAt(x - halfW * 0.92, y + depth * 1.6, topZ);
+    final cFr = p.pointAt(x + halfW * 0.92, y + depth * 1.6, topZ);
+    final cBl = p.pointAt(x - halfW * 0.92, y + depth * 1.6, botZ);
+    final cBr = p.pointAt(x + halfW * 0.92, y + depth * 1.6, botZ);
+    final clothPath = Path()
+      ..moveTo(cFl.dx, cFl.dy)
+      ..lineTo(cFr.dx, cFr.dy)
+      ..lineTo(cBr.dx, cBr.dy)
+      ..lineTo(cBl.dx, cBl.dy)
+      ..close();
+    canvas.drawPath(clothPath, cloth);
+    canvas.drawPath(clothPath, clothOutline);
+    final foldPaint = Paint()
+      ..color = const Color(0xFFB9C2CF)
+      ..strokeWidth = 1;
+    for (var i = 1; i < 6; i++) {
+      final t = i / 6;
+      final a = Offset(cFl.dx + (cFr.dx - cFl.dx) * t, cFl.dy);
+      final b = Offset(cBl.dx + (cBr.dx - cBl.dx) * t, cBl.dy);
+      canvas.drawLine(a, b, foldPaint);
+    }
+    if (isSelected) {
+      canvas.drawRect(
+        rect.inflate(2),
+        Paint()
+          ..color = Colors.yellow
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+      _drawLabel(canvas, element.type.label, Offset(rect.center.dx, rect.top - 14));
+    }
+  }
+
+  void _drawVbPallet3D(
+    Canvas canvas,
+    Rect rect,
+    _Perspective p,
+    StageElement element,
+    bool isSelected,
+  ) {
+    final x = element.position.dx;
+    final y = element.position.dy;
+    final halfW = element.width / 2;
+    final depth = element.width * 0.3;
+
+    final box = p.box3D(x, y, halfW, depth, element.height);
+    final wood = Paint()..color = const Color(0xFFC9A66B);
+    final woodDark = Paint()..color = const Color(0xFF9A7C48);
+    final outline = Paint()
+      ..color = const Color(0xFF141414)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+
+    final topFace = Path()
+      ..moveTo(box[4].dx, box[4].dy)
+      ..lineTo(box[5].dx, box[5].dy)
+      ..lineTo(box[7].dx, box[7].dy)
+      ..lineTo(box[6].dx, box[6].dy)
+      ..close();
+    canvas.drawPath(topFace, wood);
+    canvas.drawPath(topFace, outline);
+    final frontFace = Path()
+      ..moveTo(box[0].dx, box[0].dy)
+      ..lineTo(box[1].dx, box[1].dy)
+      ..lineTo(box[5].dx, box[5].dy)
+      ..lineTo(box[4].dx, box[4].dy)
+      ..close();
+    canvas.drawPath(frontFace, woodDark);
+    canvas.drawPath(frontFace, outline);
+    final leftFace = Path()
+      ..moveTo(box[2].dx, box[2].dy)
+      ..lineTo(box[0].dx, box[0].dy)
+      ..lineTo(box[4].dx, box[4].dy)
+      ..lineTo(box[6].dx, box[6].dy)
+      ..close();
+    canvas.drawPath(leftFace, woodDark);
+    canvas.drawPath(leftFace, outline);
+    final slatPaint = Paint()
+      ..color = const Color(0xFF7A5F33)
+      ..strokeWidth = 1;
+    for (var i = 1; i < 4; i++) {
+      final t = i / 4;
+      final a = Offset(box[4].dx + (box[6].dx - box[4].dx) * t, box[4].dy + (box[6].dy - box[4].dy) * t);
+      final b = Offset(box[5].dx + (box[7].dx - box[5].dx) * t, box[5].dy + (box[7].dy - box[5].dy) * t);
+      canvas.drawLine(a, b, slatPaint);
+    }
+    if (isSelected) {
+      canvas.drawRect(
+        rect.inflate(2),
+        Paint()
+          ..color = Colors.yellow
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+      _drawLabel(canvas, element.type.label, Offset(rect.center.dx, rect.top - 14));
     }
   }
 
