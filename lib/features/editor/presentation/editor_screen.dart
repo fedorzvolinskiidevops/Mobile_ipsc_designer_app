@@ -171,8 +171,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         return Icons.swap_horiz;
       case PropCategory.visualBarriers:
         return Icons.visibility_off;
-      case PropCategory.doorsPorts:
-        return Icons.door_front_door;
       case PropCategory.markers:
         return Icons.timeline;
     }
@@ -1248,30 +1246,6 @@ class _GalleryPainter3D extends CustomPainter {
           bodyAlpha: 0.35,
         );
         break;
-      case StageElementType.doorWindowLarge:
-        _drawDarkPanelRect(canvas, rect, 0.55, 0.36, 0.225, 0.10);
-        break;
-      case StageElementType.windowPanelWide:
-        _drawDarkPanelRect(canvas, rect, 0.70, 0.42, 0.15, 0.29);
-        break;
-      case StageElementType.windowPanelTop:
-        _drawDarkPanelRect(canvas, rect, 0.70, 0.30, 0.15, 0.10);
-        break;
-      case StageElementType.stairsRight:
-        _drawStairs(canvas, rect, false, isSelected);
-        break;
-      case StageElementType.stairsLeft:
-        _drawStairs(canvas, rect, true, isSelected);
-        break;
-      case StageElementType.lowStep:
-        _drawLowStep(canvas, rect, isSelected);
-        break;
-      case StageElementType.frameSquare:
-        _drawFrameSquare(canvas, rect, isSelected);
-        break;
-      case StageElementType.portMarked:
-        _drawPortMarked(canvas, rect, isSelected);
-        break;
       case StageElementType.roundPlate:
         _drawRoundPlate(canvas, rect, isSelected, Colors.white);
         break;
@@ -2106,74 +2080,6 @@ class _GalleryPainter3D extends CustomPainter {
         ..color = _cardOutline
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1,
-    );
-  }
-
-  void _drawStairs(Canvas canvas, Rect rect, bool mirror, bool isSelected) {
-    const steps = 4;
-    final stepW = rect.width / steps;
-    final stepH = rect.height / steps;
-    final path = Path();
-    if (!mirror) {
-      path.moveTo(rect.left, rect.bottom);
-      for (var i = 0; i < steps; i++) {
-        path.lineTo(rect.left + stepW * (i + 1), rect.bottom - stepH * i);
-        path.lineTo(rect.left + stepW * (i + 1), rect.bottom - stepH * (i + 1));
-      }
-    } else {
-      path.moveTo(rect.right, rect.bottom);
-      for (var i = 0; i < steps; i++) {
-        path.lineTo(rect.right - stepW * (i + 1), rect.bottom - stepH * i);
-        path.lineTo(rect.right - stepW * (i + 1), rect.bottom - stepH * (i + 1));
-      }
-    }
-    path.close();
-    canvas.drawPath(path, Paint()..color = const Color(0xFFD8CBA9));
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = _cardOutline
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 2 : 1.2,
-    );
-  }
-
-  void _drawLowStep(Canvas canvas, Rect rect, bool isSelected) {
-    canvas.drawRect(rect, Paint()..color = const Color(0xFFD8CBA9));
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..color = _cardOutline
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 2 : 1.2,
-    );
-  }
-
-  void _drawFrameSquare(Canvas canvas, Rect rect, bool isSelected) {
-    canvas.drawRect(rect, Paint()..color = const Color(0xFF252B36));
-    final frameW = math.min(rect.width, rect.height) * 0.12;
-    canvas.drawRect(
-      rect.deflate(frameW / 2),
-      Paint()
-        ..color = const Color(0xFF14141A)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = frameW,
-    );
-  }
-
-  void _drawPortMarked(Canvas canvas, Rect rect, bool isSelected) {
-    canvas.drawRect(rect, Paint()..color = const Color(0xFF4A5568));
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..color = _cardOutline
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2,
-    );
-    canvas.drawCircle(
-      rect.center,
-      rect.width * 0.08,
-      Paint()..color = const Color(0xFFD32F2F),
     );
   }
 

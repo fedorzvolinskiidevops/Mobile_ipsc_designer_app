@@ -3,7 +3,6 @@ enum PropCategory {
   steel('МЕТАЛЛИЧЕСКИЕ МИШЕНИ'),
   movers('ДВИЖУЩИЕСЯ И АКТИВАТОРЫ'),
   visualBarriers('ДЕКОРАЦИИ'),
-  doorsPorts('ДВЕРИ И ОКНА'),
   markers('МАРКЕРЫ СТЕЙДЖА');
 
   const PropCategory(this.label);
