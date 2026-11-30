@@ -25,30 +25,18 @@ enum StageElementType {
   moverTarget(PropCategory.movers, 'Качающаяся мишень', 1.0, 1.0, Color(0xFFFFFFFF)),
   upDownTarget(PropCategory.movers, 'Up-Down', 0.90, 1.50, Color(0xFFFFFFFF)),
   vbBarrel(PropCategory.visualBarriers, 'Бочка', 0.60, 0.90, Color(0xFF2E5E96)),
-  vbBarrelDouble(PropCategory.visualBarriers, 'Двойная бочка', 0.45, 0.80, Color(0xFF2E5E96)),
   vbBarrelOpen(PropCategory.visualBarriers, 'Бочка открытая сверху', 0.60, 0.90, Color(0xFF2E5E96)),
   vbBarrier05(PropCategory.visualBarriers, 'Визуальный барьер 0,5×2 м', 0.50, 2.0, Color(0xFFD6DCE5)),
   vbBarrierSq05(PropCategory.visualBarriers, 'Визуальный барьер 0,5×0,5 м', 0.50, 0.50, Color(0xFFD6DCE5)),
   vbBarrier1(PropCategory.visualBarriers, 'Визуальный барьер 1×2 м', 1.0, 2.0, Color(0xFFD6DCE5)),
   vbBarrier2(PropCategory.visualBarriers, 'Визуальный барьер 2×2 м', 2.0, 2.0, Color(0xFFD6DCE5)),
   vbBarrier3(PropCategory.visualBarriers, 'Визуальный барьер 3×2 м', 3.0, 2.0, Color(0xFFD6DCE5)),
-  wheelLarge(PropCategory.visualBarriers, 'Колесо большое 1', 0.90, 0.35, Color(0xFF23232A)),
-  wheelStack5(PropCategory.visualBarriers, '5 колёс', 0.30, 0.47, Color(0xFF23232A)),
-  wheelStack8(PropCategory.visualBarriers, '8 колёс', 0.30, 0.73, Color(0xFF23232A)),
-  curtainFrame1(PropCategory.visualBarriers, 'Рама для штор 1×2 м', 1.0, 2.0, Color(0xFFE8ECF2)),
-  curtainFrame2(PropCategory.visualBarriers, 'Рама для штор 2×2 м', 2.0, 2.0, Color(0xFFE8ECF2)),
-  curtainFrame3(PropCategory.visualBarriers, 'Рама для штор 3×2 м', 3.0, 2.0, Color(0xFFE8ECF2)),
-  vbPallet(PropCategory.visualBarriers, 'Поддон', 1.20, 1.0, Color(0xFFC9A66B)),
+  vbPallet(PropCategory.visualBarriers, 'Поддон', 1.20, 1.00, Color(0xFFC9A66B)),
   doorWindowSmall(PropCategory.visualBarriers, 'Декорация с окном', 1.0, 1.6, Color(0xFF252B36)),
   swingPlatform(PropCategory.visualBarriers, 'Качель', 0.80, 0.55, Color(0xFF23232A)),
   faultLine(PropCategory.markers, 'Линия штрафных', 3.0, 0.05, Color(0xFFFFEB3B)),
   stopTape(PropCategory.markers, 'Стоп-лента', 1.5, 0.05, Color(0xFFE53935)),
-  dashedLine(PropCategory.markers, 'Пунктирная линия', 1.5, 0.05, Color(0xFFEEEEEE)),
-  spMarker(PropCategory.markers, 'Маркер SP', 0.40, 0.40, Color(0xFF1E88E5)),
-  xxMarker(PropCategory.markers, 'Маркер XX', 0.30, 0.30, Color(0xFFEEEEEE)),
-  cone(PropCategory.markers, 'Конус', 0.30, 0.50, Color(0xFFFF7043)),
-  redOutline(PropCategory.markers, 'Красный контур', 0.45, 0.75, Color(0xFFE53935)),
-  shootingPosition(PropCategory.markers, 'Огневой рубеж', 1.0, 1.0, Color(0xFF1E88E5));
+  dashedLine(PropCategory.markers, 'Пунктирная линия', 1.5, 0.05, Color(0xFFEEEEEE));
 
   const StageElementType(
     this.category,
@@ -73,9 +61,6 @@ enum StageElementType {
       dashedLine,
     };
     const floorDiscs = <StageElementType>{
-      shootingPosition,
-      spMarker,
-      xxMarker,
       activatorPad,
     };
     if (floorLines.contains(this)) {
