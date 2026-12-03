@@ -5,9 +5,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:mobile_ipsc_designer_app/core/models/stage_element.dart';
+import 'package:mobile_ipsc_designer_app/features/stage_library/data/stages_repository.dart';
+import 'package:mobile_ipsc_designer_app/features/stage_library/providers/stages_provider.dart';
 import 'package:mobile_ipsc_designer_app/main.dart';
 
 const ValueKey<String> _canvasKey = ValueKey('galleryCanvas');
+
+ProviderScope _app() => ProviderScope(
+      overrides: [
+        stagesRepositoryProvider.overrideWith(
+          (ref) async => InMemoryStagesRepository(),
+        ),
+      ],
+      child: const IpscDesignerApp(),
+    );
 
 RenderCustomPaint _canvasRender(WidgetTester tester) =>
     tester.renderObject<RenderCustomPaint>(find.byKey(_canvasKey));
@@ -69,7 +80,7 @@ Offset _canvasBasePoint(WidgetTester tester, StageElement element) =>
 
 void main() {
   testWidgets('Библиотека стейджей открывается', (WidgetTester tester) async {
-    await tester.pumpWidget(const ProviderScope(child: IpscDesignerApp()));
+    await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
 
     expect(find.text('Библиотека стейджей'), findsOneWidget);
@@ -81,7 +92,7 @@ void main() {
 
   testWidgets('Редактор: меню инструментов, подтверждение и установка',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const ProviderScope(child: IpscDesignerApp()));
+    await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Создать'));
@@ -120,7 +131,7 @@ void main() {
 
   testWidgets('Панель выделения: поворот и изменение размеров',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const ProviderScope(child: IpscDesignerApp()));
+    await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
     await _placeStandart(tester);
     final origin = _canvasOrigin(tester);
@@ -176,7 +187,7 @@ void main() {
 
   testWidgets('Стартовая камера вписывает галерею в канвас',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const ProviderScope(child: IpscDesignerApp()));
+    await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
     await tester.tap(find.text('Создать'));
     await tester.pumpAndSettle();
@@ -205,7 +216,7 @@ void main() {
 
   testWidgets('Стрелки клавиатуры двигают выделенную мишень',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const ProviderScope(child: IpscDesignerApp()));
+    await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
     await _placeStandart(tester);
     final origin = _canvasOrigin(tester);
@@ -231,7 +242,7 @@ void main() {
 
   testWidgets('Тап по существующей мишени не создаёт дубликат, старые двигаются',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const ProviderScope(child: IpscDesignerApp()));
+    await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
     await _placeStandart(tester);
     final origin = _canvasOrigin(tester);
@@ -266,7 +277,7 @@ void main() {
 
   testWidgets('Мишень прилипает к соседней и отлипает при оттягивании',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const ProviderScope(child: IpscDesignerApp()));
+    await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
     await _placeStandart(tester);
     final origin = _canvasOrigin(tester);

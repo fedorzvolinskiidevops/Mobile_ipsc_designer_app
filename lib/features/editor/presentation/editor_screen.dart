@@ -12,7 +12,9 @@ import '../../../core/models/prop_catalog.dart';
 import '../../../core/models/stage.dart';
 import '../../../core/models/stage_element.dart';
 import '../../../core/services/stage_pdf_exporter.dart';
+import '../../../core/models/print_camera.dart';
 import '../../stage_library/providers/stages_provider.dart';
+import 'prop_preview.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
   const EditorScreen({super.key});
@@ -30,7 +32,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _saving = false;
   bool _saved = false;
   bool _exporting = false;
-  final GlobalKey _canvasBoundaryKey = GlobalKey();
+  final GlobalKey _canvasKey = GlobalKey();
   StageElementType? _armedTool;
   bool _eraserMode = false;
   bool _draggingElement = false;
@@ -200,19 +202,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await WidgetsBinding.instance.endOfFrame;
-      await WidgetsBinding.instance.endOfFrame;
-      final boundary = _canvasBoundaryKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
-      if (boundary == null) {
-        throw Exception('Канвас недоступен');
-      }
-      final image = await boundary.toImage(pixelRatio: 2);
-      final byteData =
-          await image.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) {
-        throw Exception('Не удалось получить изображение');
-      }
-      await StagePdfExporter.export(_stage, byteData.buffer.asUint8List());
+      final png = await _renderPrintSnapshot();
+      await StagePdfExporter.export(_stage, png);
     } catch (error) {
       messenger.showSnackBar(
         SnackBar(content: Text('Ошибка экспорта PDF: $error')),
@@ -223,19 +214,33 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     }
   }
 
-  IconData _categoryIcon(PropCategory category) {
-    switch (category) {
-      case PropCategory.ipscTargets:
-        return Icons.adjust;
-      case PropCategory.steel:
-        return Icons.disc_full;
-      case PropCategory.movers:
-        return Icons.swap_horiz;
-      case PropCategory.visualBarriers:
-        return Icons.visibility_off;
-      case PropCategory.markers:
-        return Icons.timeline;
+  /// Снапшот для PDF: рендер GalleryPainter3D в оффскрин 2000×1250
+  /// с печатной камерой из PrintCamera.fit — не зависит от зума/панорамы
+  /// пользователя и всегда показывает все элементы стейджа.
+  Future<Uint8List> _renderPrintSnapshot() async {
+    const width = 2000;
+    const height = 1250;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final camera = PrintCamera.fit(
+      elements: _stage.elements,
+      width: width.toDouble(),
+      height: height.toDouble(),
+    );
+    GalleryPainter3D(
+      elements: _stage.elements,
+      selectedId: null,
+      cameraScale: camera.scale,
+      cameraOffset: camera.offset,
+    ).paint(canvas, Size(width.toDouble(), height.toDouble()));
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(width, height);
+    final byteData =
+        await image.toByteData(format: ui.ImageByteFormat.png);
+    if (byteData == null) {
+      throw Exception('Не удалось получить изображение');
     }
+    return byteData.buffer.asUint8List();
   }
 
   Future<void> _openToolsMenu() async {
@@ -278,7 +283,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     if (type.category == category)
                       ListTile(
                         dense: true,
-                        leading: Icon(_categoryIcon(category)),
+                        leading: PropPreview(type: type, size: 40),
                         title: Text(type.label),
                         onTap: () => Navigator.of(sheetContext).pop(type),
                       ),
@@ -913,13 +918,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         if (!mounted || !_cameraFitPending) {
           return;
         }
-        final boundary = _canvasBoundaryKey.currentContext
-            ?.findRenderObject() as RenderRepaintBoundary?;
-        final size = boundary?.size;
+        final renderObject =
+            _canvasKey.currentContext?.findRenderObject();
+        Size? size;
+        if (renderObject is RenderCustomPaint) {
+          size = renderObject.size;
+        }
         if (size == null || size.isEmpty) {
           return;
         }
-        setState(() => _fitCameraToGallery(size));
+        setState(() => _fitCameraToGallery(size!));
       });
     }
     return Scaffold(
@@ -1062,20 +1070,44 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         _onPanEnd();
                       }
                     },
-                    child: RepaintBoundary(
-                      key: _canvasBoundaryKey,
-                      child: CustomPaint(
-                        key: const ValueKey('galleryCanvas'),
-                        size: size,
-                        painter: _GalleryPainter3D(
-                          elements: _stage.elements,
-                          selectedId: _exporting ? null : _selectedElementId,
-                          cameraScale: _cameraScale,
-                          cameraOffset: _cameraOffset,
-                          previewStart: _exporting ? null : _drawStart,
-                          previewEnd: _exporting ? null : _drawCurrent,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: <Widget>[
+                        KeyedSubtree(
+                          key: _canvasKey,
+                          child: CustomPaint(
+                            key: const ValueKey('galleryCanvas'),
+                            size: size,
+                            painter: GalleryPainter3D(
+                              elements: _stage.elements,
+                              selectedId:
+                                  _exporting ? null : _selectedElementId,
+                              cameraScale: _cameraScale,
+                              cameraOffset: _cameraOffset,
+                              previewStart:
+                                  _exporting ? null : _drawStart,
+                              previewEnd:
+                                  _exporting ? null : _drawCurrent,
+                            ),
+                          ),
                         ),
-                      ),
+                        if (_exporting)
+                          Positioned.fill(
+                            child: ColoredBox(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              child: const Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    CircularProgressIndicator(),
+                                    SizedBox(height: 12),
+                                    Text('Идёт экспорт…'),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -1203,8 +1235,8 @@ class _Perspective {
   }
 }
 
-class _GalleryPainter3D extends CustomPainter {
-  _GalleryPainter3D({
+class GalleryPainter3D extends CustomPainter {
+  GalleryPainter3D({
     required this.elements,
     required this.selectedId,
     required this.cameraScale,
@@ -2574,7 +2606,7 @@ class _GalleryPainter3D extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _GalleryPainter3D oldDelegate) =>
+  bool shouldRepaint(covariant GalleryPainter3D oldDelegate) =>
       oldDelegate.elements != elements ||
       oldDelegate.selectedId != selectedId ||
       oldDelegate.cameraScale != cameraScale ||

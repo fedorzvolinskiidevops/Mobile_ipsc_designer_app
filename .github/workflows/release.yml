@@ -23,10 +23,7 @@ jobs:
           channel: stable
           cache: true
       - name: Build release APK
-        run: >-
-          flutter build apk --release
-          --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }}
-          --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: flutter build apk --release
       - name: Rename APK with tag
         run: >-
           cp build/app/outputs/flutter-apk/app-release.apk
