@@ -445,17 +445,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     _canvasFocus.requestFocus();
     final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
     if (_eraserMode) {
-      final hit = _hitTestElement(p, local);
-      if (hit == null) {
-        return;
-      }
-      _updateStage(_stage.copyWith(
-        elements: <StageElement>[
-          for (final e in _stage.elements)
-            if (e.id != hit) e,
-        ],
-      ));
-      setState(() => _selectedElementId = null);
+      _eraseAt(p, local);
       return;
     }
     if (_armedTool != null) {
@@ -477,8 +467,173 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     setState(() => _selectedElementId = _hitTestElement(p, local));
   }
 
+  /// Ластик: тап/мазок по линии. Линии пола (жёлтая/красная/пунктир) и
+  /// стороны стейдж-рамок (квадратный/прямоугольный стейдж) режутся
+  /// по частям: удаляется только кусок, попадающий под ластик,
+  /// остатки остаются отдельными элементами.
+  void _eraseAt(_Perspective p, Offset local) {
+    const cutTolerance = 0.35;
+    final floor = p.floorFromScreen(local);
+    if (floor == null) {
+      return;
+    }
+    final cut = Offset(floor.$1, floor.$2);
+    var changed = false;
+    final result = <StageElement>[];
+    for (final element in _stage.elements) {
+      final rot = element.rotation * math.pi / 180;
+      final cosR = math.cos(rot);
+      final sinR = math.sin(rot);
+      if (element.type.archetype == PropArchetype.floorLine) {
+        final a = Offset(
+          element.position.dx - cosR * element.width / 2,
+          element.position.dy - sinR * element.width / 2,
+        );
+        final b = Offset(
+          element.position.dx + cosR * element.width / 2,
+          element.position.dy + sinR * element.width / 2,
+        );
+        final pieces = _cutSegment(a, b, cut, cutTolerance);
+        if (pieces == null) {
+          changed = true;
+          continue;
+        }
+        if (pieces.length == 1 &&
+            (pieces.first.$1 - a).distance < 1e-9 &&
+            (pieces.first.$2 - b).distance < 1e-9) {
+          result.add(element);
+          continue;
+        }
+        changed = true;
+        for (final piece in pieces) {
+          final len = (piece.$2 - piece.$1).distance;
+          if (len < 0.2) {
+            continue;
+          }
+          result.add(element.copyWith(
+            id: _uuid.v4(),
+            position: Offset(
+              (piece.$1.dx + piece.$2.dx) / 2,
+              (piece.$1.dy + piece.$2.dy) / 2,
+            ),
+            rotation: math.atan2(
+                  piece.$2.dy - piece.$1.dy,
+                  piece.$2.dx - piece.$1.dx,
+                ) *
+                180 /
+                math.pi,
+            width: len,
+          ));
+        }
+        continue;
+      }
+      if (element.type.archetype == PropArchetype.stageFrame) {
+        final hw = element.width / 2;
+        final hh = element.height / 2;
+        final sides = <(Offset, Offset)>[
+          (
+            element.position +
+                Offset(-hw * cosR - hh * sinR, -hw * sinR + hh * cosR),
+            element.position +
+                Offset(hw * cosR - hh * sinR, hw * sinR + hh * cosR),
+          ),
+          (
+            element.position +
+                Offset(hw * cosR + hh * sinR, hw * sinR - hh * cosR),
+            element.position +
+                Offset(-hw * cosR + hh * sinR, -hw * sinR - hh * cosR),
+          ),
+        ];
+        var frameChanged = false;
+        final extra = <StageElement>[];
+        for (final side in sides) {
+          final pieces = _cutSegment(side.$1, side.$2, cut, cutTolerance);
+          if (pieces == null) {
+            frameChanged = true;
+            continue;
+          }
+          if (pieces.length == 1 &&
+              (pieces.first.$1 - side.$1).distance < 1e-9 &&
+              (pieces.first.$2 - side.$2).distance < 1e-9) {
+            continue;
+          }
+          frameChanged = true;
+          for (final piece in pieces) {
+            final len = (piece.$2 - piece.$1).distance;
+            if (len < 0.2) {
+              continue;
+            }
+            extra.add(StageElement(
+              id: _uuid.v4(),
+              type: StageElementType.faultLine,
+              position: Offset(
+                (piece.$1.dx + piece.$2.dx) / 2,
+                (piece.$1.dy + piece.$2.dy) / 2,
+              ),
+              rotation: math.atan2(
+                    piece.$2.dy - piece.$1.dy,
+                    piece.$2.dx - piece.$1.dx,
+                  ) *
+                  180 /
+                  math.pi,
+              width: len,
+              height: element.type.height,
+            ));
+          }
+        }
+        if (frameChanged) {
+          changed = true;
+          result.addAll(extra);
+          continue;
+        }
+        result.add(element);
+        continue;
+      }
+      result.add(element);
+    }
+    if (!changed) {
+      return;
+    }
+    _updateStage(_stage.copyWith(elements: result));
+    setState(() => _selectedElementId = null);
+  }
+
+  /// Делит отрезок [a;b] куском ластика с центром cut и радиусом tolerance.
+  /// Возвращает список остатков; null — отрезок удалён целиком.
+  List<(Offset, Offset)>? _cutSegment(
+    Offset a,
+    Offset b,
+    Offset cut,
+    double tolerance,
+  ) {
+    final ab = b - a;
+    final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
+    if (len2 == 0) {
+      return null;
+    }
+    final t = ((cut.dx - a.dx) * ab.dx + (cut.dy - a.dy) * ab.dy) / len2;
+    final proj = a + ab * t.clamp(0.0, 1.0);
+    if ((cut - proj).distance > tolerance) {
+      return <(Offset, Offset)>[(a, b)];
+    }
+    final piece = <(Offset, Offset)>[];
+    final unit = ab / math.sqrt(len2);
+    if (t - tolerance / math.sqrt(len2) > 0.05) {
+      piece.add((a, proj - unit * 0.05));
+    }
+    if (1 - t - tolerance / math.sqrt(len2) > 0.05) {
+      piece.add((proj + unit * 0.05, b));
+    }
+    if (piece.isEmpty) {
+      return null;
+    }
+    return piece;
+  }
+
   void _onPanStart(Offset local, Size size) {
     if (_eraserMode) {
+      final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
+      _eraseAt(p, local);
       return;
     }
     if (_armedTool != null &&
@@ -505,6 +660,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   }
 
   void _onPanUpdate(Offset local, Size size) {
+    if (_eraserMode) {
+      final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
+      _eraseAt(p, local);
+      return;
+    }
     if (_armedTool != null &&
         _armedTool!.archetype == PropArchetype.floorLine) {
       if (_drawStart == null) {
@@ -1377,13 +1537,22 @@ class GalleryPainter3D extends CustomPainter {
       ..close();
     canvas.drawPath(floorPath, Paint()..color = const Color(0xFFA5A19A));
 
-    final depthLine = Paint()
+    final gridLine = Paint()
       ..color = Colors.white24
       ..strokeWidth = 1;
-    for (double y = _Perspective.farY; y <= _Perspective.nearY; y += 5) {
-      final left = p.floorPoint(-_Perspective.corridorHalfWidth, y);
-      final right = p.floorPoint(_Perspective.corridorHalfWidth, y);
-      canvas.drawLine(left, right, depthLine);
+    for (double x = -5; x <= 5; x += 1) {
+      canvas.drawLine(
+        p.floorPoint(x, _Perspective.farY),
+        p.floorPoint(x, _Perspective.nearY),
+        gridLine,
+      );
+    }
+    for (double y = 39; y <= _Perspective.nearY; y += 1) {
+      canvas.drawLine(
+        p.floorPoint(-_Perspective.corridorHalfWidth, y),
+        p.floorPoint(_Perspective.corridorHalfWidth, y),
+        gridLine,
+      );
     }
 
     final sorted = [...elements]

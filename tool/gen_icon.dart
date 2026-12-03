@@ -119,7 +119,7 @@ void main() {
     final dir = Directory('$androidRes/mipmap-$density');
     dir.createSync(recursive: true);
     final canvas = img.Image(width: side, height: side);
-    final contentSide = (side * 0.62).toInt();
+    final contentSide = (side * 0.86).toInt();
     final content = img.copyResize(
       icon,
       width: contentSide,
