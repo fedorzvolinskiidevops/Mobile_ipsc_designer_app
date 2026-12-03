@@ -14,7 +14,6 @@ import '../../../core/models/stage_element.dart';
 import '../../../core/services/stage_pdf_exporter.dart';
 import '../../../core/models/print_camera.dart';
 import '../../stage_library/providers/stages_provider.dart';
-import 'prop_preview.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
   const EditorScreen({super.key});
@@ -214,6 +213,21 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     }
   }
 
+  IconData _categoryIcon(PropCategory category) {
+    switch (category) {
+      case PropCategory.ipscTargets:
+        return Icons.adjust;
+      case PropCategory.steel:
+        return Icons.disc_full;
+      case PropCategory.movers:
+        return Icons.swap_horiz;
+      case PropCategory.visualBarriers:
+        return Icons.visibility_off;
+      case PropCategory.markers:
+        return Icons.timeline;
+    }
+  }
+
   /// Снапшот для PDF: рендер GalleryPainter3D в оффскрин 2000×1250
   /// с печатной камерой из PrintCamera.fit — не зависит от зума/панорамы
   /// пользователя и всегда показывает все элементы стейджа.
@@ -283,7 +297,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     if (type.category == category)
                       ListTile(
                         dense: true,
-                        leading: PropPreview(type: type, size: 40),
+                        leading: Icon(_categoryIcon(type.category)),
                         title: Text(type.label),
                         onTap: () => Navigator.of(sheetContext).pop(type),
                       ),
