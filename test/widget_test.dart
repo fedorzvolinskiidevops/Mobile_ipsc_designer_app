@@ -15,6 +15,12 @@ RenderCustomPaint _canvasRender(WidgetTester tester) =>
 List<StageElement> _canvasElements(WidgetTester tester) =>
     (_canvasRender(tester).painter as dynamic).elements as List<StageElement>;
 
+double _cameraScale(WidgetTester tester) =>
+    (_canvasRender(tester).painter as dynamic).cameraScale as double;
+
+Offset _cameraOffset(WidgetTester tester) =>
+    (_canvasRender(tester).painter as dynamic).cameraOffset as Offset;
+
 Future<void> _placeStandart(WidgetTester tester) async {
   await tester.tap(find.text('Создать'));
   await tester.pumpAndSettle();
@@ -40,14 +46,26 @@ Offset _canvasOrigin(WidgetTester tester) =>
 
 Offset _floorPointToCanvas(WidgetTester tester, double x, double y) {
   final size = _canvasRender(tester).size;
+  final scale = _cameraScale(tester);
+  final offset = _cameraOffset(tester);
   final horizon = size.height * 0.14;
   final kv = (size.height * 0.96 - horizon) * 2 / 1.7;
   final d = 52 - y;
-  return Offset(size.width / 2 + kv * x / d, horizon + kv * 1.7 / d);
+  final base = Offset(
+    size.width / 2 + kv * x / d,
+    horizon + kv * 1.7 / d,
+  );
+  return Offset(base.dx * scale + offset.dx, base.dy * scale + offset.dy);
 }
 
 Offset _elementBase(WidgetTester tester, StageElement element) =>
     _floorPointToCanvas(tester, element.position.dx, element.position.dy);
+
+Offset _canvasTapPoint(WidgetTester tester, double x, double y) =>
+    _canvasOrigin(tester) + _floorPointToCanvas(tester, x, y);
+
+Offset _canvasBasePoint(WidgetTester tester, StageElement element) =>
+    _canvasOrigin(tester) + _elementBase(tester, element);
 
 void main() {
   testWidgets('Библиотека стейджей открывается', (WidgetTester tester) async {
@@ -106,7 +124,7 @@ void main() {
     await tester.pumpAndSettle();
     await _placeStandart(tester);
     final origin = _canvasOrigin(tester);
-    await tester.tapAt(origin + const Offset(400, 400));
+    await tester.tapAt(origin + _floorPointToCanvas(tester, 0, 45));
     await tester.pumpAndSettle();
 
     final toolbar = find.byKey(const ValueKey('selectionToolbar'));
@@ -142,6 +160,10 @@ void main() {
     await tester.tap(removeIcons.first);
     await tester.pumpAndSettle();
     expect(_canvasElements(tester).single.width, moreOrLessEquals(0.45, epsilon: 0.0001));
+    expect(_cameraScale(tester), isNot(equals(1.0)));
+    await tester.tap(removeIcons.first);
+    await tester.pumpAndSettle();
+    expect(_canvasElements(tester).single.width, moreOrLessEquals(0.40, epsilon: 0.0001));
 
     await tester.tap(addIcons.last);
     await tester.pumpAndSettle();
@@ -152,13 +174,42 @@ void main() {
     expect(_canvasElements(tester).single.height, moreOrLessEquals(0.80, epsilon: 0.0001));
   });
 
+  testWidgets('Стартовая камера вписывает галерею в канвас',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const ProviderScope(child: IpscDesignerApp()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Создать'));
+    await tester.pumpAndSettle();
+    await tester.pumpAndSettle();
+
+    final size = _canvasRender(tester).size;
+    final scale = _cameraScale(tester);
+    final offset = _cameraOffset(tester);
+
+    expect(scale, lessThan(1.0));
+
+    final horizon = size.height * 0.14;
+    final kv = (size.height * 0.96 - horizon) * 2 / 1.7;
+    final d = 52 - 38.75;
+    final farLeft = Offset(
+      (size.width / 2 + kv * (-6 * 1.13) / d) * scale + offset.dx,
+      0,
+    );
+    expect(farLeft.dx, greaterThanOrEqualTo(0.0));
+    final farRight = Offset(
+      (size.width / 2 + kv * (6 * 1.13) / d) * scale + offset.dx,
+      0,
+    );
+    expect(farRight.dx, lessThanOrEqualTo(size.width));
+  });
+
   testWidgets('Стрелки клавиатуры двигают выделенную мишень',
       (WidgetTester tester) async {
     await tester.pumpWidget(const ProviderScope(child: IpscDesignerApp()));
     await tester.pumpAndSettle();
     await _placeStandart(tester);
     final origin = _canvasOrigin(tester);
-    await tester.tapAt(origin + const Offset(400, 400));
+    await tester.tapAt(origin + _floorPointToCanvas(tester, 0, 45));
     await tester.pumpAndSettle();
     expect(_canvasElements(tester), hasLength(1));
 
@@ -184,23 +235,27 @@ void main() {
     await tester.pumpAndSettle();
     await _placeStandart(tester);
     final origin = _canvasOrigin(tester);
-    await tester.tapAt(origin + const Offset(400, 400));
+    await tester.tapAt(origin + _floorPointToCanvas(tester, 0, 45));
     await tester.pumpAndSettle();
     final firstElement = _canvasElements(tester).first;
 
-    await tester.tapAt(origin + const Offset(460, 400));
+    await tester.tapAt(_canvasTapPoint(tester, 1.0, 45));
     await tester.pumpAndSettle();
     expect(_canvasElements(tester), hasLength(2));
 
-    await tester.tapAt(origin + _elementBase(tester, firstElement) - const Offset(0, 6));
+    await tester.tapAt(_canvasBasePoint(tester, firstElement) - const Offset(0, 6));
     await tester.pumpAndSettle();
     expect(_canvasElements(tester), hasLength(2));
 
     final before = _canvasElements(tester).first.position;
-    await tester.dragFrom(
-      origin + _elementBase(tester, _canvasElements(tester).first) - const Offset(0, 10),
-      const Offset(0, -120),
+    final dragGesture = await tester.startGesture(
+      _canvasBasePoint(tester, _canvasElements(tester).first) - const Offset(0, 10),
     );
+    for (var i = 0; i < 15; i++) {
+      await dragGesture.moveBy(const Offset(0, -10));
+      await tester.pump();
+    }
+    await dragGesture.up();
     await tester.pumpAndSettle();
     expect(_canvasElements(tester), hasLength(2));
     expect(
@@ -215,16 +270,22 @@ void main() {
     await tester.pumpAndSettle();
     await _placeStandart(tester);
     final origin = _canvasOrigin(tester);
-    await tester.tapAt(origin + const Offset(400, 400));
+    await tester.tapAt(origin + _floorPointToCanvas(tester, 0, 45));
     await tester.pumpAndSettle();
     final first = _canvasElements(tester).first;
 
-    await tester.tapAt(origin + _floorPointToCanvas(tester, 0.42, first.position.dy));
+    await tester.tapAt(_canvasTapPoint(tester, 0.42, first.position.dy));
     await tester.pumpAndSettle();
     expect(_canvasElements(tester), hasLength(2));
 
-    final dragStart = origin + _elementBase(tester, _canvasElements(tester).last) - const Offset(0, 5);
-    await tester.dragFrom(dragStart, const Offset(40, 0));
+    final dragStart = _canvasBasePoint(tester, _canvasElements(tester).last) - const Offset(0, 5);
+    final gesture = await tester.startGesture(dragStart);
+    for (var i = 0; i < 7; i++) {
+      await gesture.moveBy(const Offset(4, 0));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    await gesture.up();
     await tester.pumpAndSettle();
     final secondElement = _canvasElements(tester).last;
     final second = secondElement.position;
@@ -234,8 +295,13 @@ void main() {
     );
     expect(second.dy, moreOrLessEquals(first.position.dy, epsilon: 0.0001));
 
-    final dragStart2 = origin + _elementBase(tester, _canvasElements(tester).last) - const Offset(0, 5);
-    await tester.dragFrom(dragStart2, const Offset(0, -150));
+    final dragStart2 = _canvasBasePoint(tester, _canvasElements(tester).last) - const Offset(0, 5);
+    final releaseGesture = await tester.startGesture(dragStart2);
+    for (var i = 0; i < 15; i++) {
+      await releaseGesture.moveBy(const Offset(0, -10));
+      await tester.pump();
+    }
+    await releaseGesture.up();
     await tester.pumpAndSettle();
     final released = _canvasElements(tester).last.position;
     expect(

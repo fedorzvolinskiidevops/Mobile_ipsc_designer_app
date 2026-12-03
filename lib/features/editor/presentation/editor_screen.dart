@@ -37,6 +37,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   (double, double)? _drawStart;
   (double, double)? _drawCurrent;
   Offset _lastDelta = Offset.zero;
+  String? _pointerDownHit;
   Offset _dragRawPos = Offset.zero;
   final FocusNode _canvasFocus = FocusNode();
   double _cameraScale = 1.0;
@@ -45,6 +46,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   double _cameraStartScale = 1.0;
   Offset _cameraStartFocal = Offset.zero;
   Offset _cameraStartOffset = Offset.zero;
+  bool _cameraFitPending = true;
+
+  void _fitCameraToGallery(Size size) {
+    final probe = _Perspective(size);
+    final widthAtFar = probe.widthPx(
+      _Perspective.stageHalfWidth * 2 * 1.13,
+      probe.dOf(_Perspective.farY),
+    );
+    final scale = widthAtFar / math.max(size.width, 1);
+    _cameraScale = scale.clamp(0.1, 4.0);
+    _cameraOffset = Offset(
+      size.width / 2 * (1 - _cameraScale),
+      0,
+    );
+    _cameraFitPending = false;
+  }
 
   @override
   void dispose() {
@@ -373,8 +390,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         }
         continue;
       }
-      final w = math.max(p.widthPx(element.width, d), 12.0);
-      final h = math.max(p.heightPx(element.height, d), 16.0);
+      final w = math.max(p.widthPx(element.width, d), 22.0);
+      final h = math.max(p.heightPx(element.height, d), 30.0);
       final rect = Rect.fromLTWH(base.dx - w / 2, base.dy - h, w, h);
       var local = point;
       if (element.rotation != 0) {
@@ -454,7 +471,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       return;
     }
     final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
-    final hit = _hitTestElement(p, local);
+    final hit = _pointerDownHit ?? _hitTestElement(p, local);
+    _pointerDownHit = null;
     setState(() {
       _selectedElementId = hit;
       _draggingElement = hit != null;
@@ -736,71 +754,93 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     );
   }
 
+  Widget _zoomButton(IconData icon, String tooltip, VoidCallback onPressed) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Material(
+        color: Colors.black38,
+        borderRadius: BorderRadius.circular(24),
+        child: IconButton(
+          icon: Icon(icon, size: 24),
+          tooltip: tooltip,
+          onPressed: onPressed,
+        ),
+      ),
+    );
+  }
+
   Widget _buildSelectionToolbar(StageElement element) {
     return Container(
       key: const ValueKey('selectionToolbar'),
       width: double.infinity,
       color: Colors.black26,
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      child: Wrap(
         children: <Widget>[
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.rotate_left),
-            tooltip: 'Повернуть против часовой на 15°',
-            onPressed: () => _rotateSelected(-15),
-          ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.rotate_right),
-            tooltip: 'Повернуть по часовой на 15°',
-            onPressed: () => _rotateSelected(15),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.flip_to_back),
-            tooltip: 'Наклонить параллельно полу (от себя) на 45°',
-            onPressed: () => _pitchSelected(-45),
-          ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.flip_to_front),
-            tooltip: 'Вернуть вертикально (к себе) на 45°',
-            onPressed: () => _pitchSelected(45),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.keyboard_double_arrow_left),
-            tooltip: 'Развернуть к левой стене на 10°',
-            onPressed: () => _turnToWall(-1),
-          ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.keyboard_double_arrow_right),
-            tooltip: 'Развернуть к правой стене на 10°',
-            onPressed: () => _turnToWall(1),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.restart_alt, size: 18),
-            tooltip: 'Сбросить поворот и наклон',
-            onPressed: () => _updateElement(
-              element.copyWith(rotation: 0, pitch: 0),
+            _toolbarButton(
+              Icons.rotate_left,
+              'Повернуть против часовой на 15°',
+              () => _rotateSelected(-15),
             ),
-          ),
-          Text(
-            '↻${element.rotation.toStringAsFixed(0)}° ⤢${element.pitch.toStringAsFixed(0)}°',
-            style: const TextStyle(fontSize: 11),
-          ),
-          const SizedBox(width: 12),
-          _dimensionStepper('Ш', element.width, (v) => _resizeSelected(width: v)),
-          const SizedBox(width: 8),
-          _dimensionStepper('В', element.height, (v) => _resizeSelected(height: v)),
-        ],
-      ),
+            _toolbarButton(
+              Icons.rotate_right,
+              'Повернуть по часовой на 15°',
+              () => _rotateSelected(15),
+            ),
+            _toolbarDivider(),
+            _toolbarButton(
+              Icons.flip_to_back,
+              'Наклонить параллельно полу (от себя) на 45°',
+              () => _pitchSelected(-45),
+            ),
+            _toolbarButton(
+              Icons.flip_to_front,
+              'Вернуть вертикально (к себе) на 45°',
+              () => _pitchSelected(45),
+            ),
+            _toolbarDivider(),
+            _toolbarButton(
+              Icons.keyboard_double_arrow_left,
+              'Развернуть к левой стене на 10°',
+              () => _turnToWall(-1),
+            ),
+            _toolbarButton(
+              Icons.keyboard_double_arrow_right,
+              'Развернуть к правой стене на 10°',
+              () => _turnToWall(1),
+            ),
+            _toolbarDivider(),
+            _toolbarButton(
+              Icons.restart_alt,
+              'Сбросить поворот и наклон',
+              () => _updateElement(
+                element.copyWith(rotation: 0, pitch: 0),
+              ),
+            ),
+            _toolbarDivider(),
+            _dimensionStepper('Ш', element.width, (v) => _resizeSelected(width: v)),
+            _dimensionStepper('В', element.height, (v) => _resizeSelected(height: v)),
+          ],
+        ),
+    );
+  }
+
+  Widget _toolbarButton(IconData icon, String tooltip, VoidCallback onPressed) {
+    return IconButton(
+      icon: Icon(icon, size: 24),
+      tooltip: tooltip,
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      padding: EdgeInsets.zero,
+      onPressed: onPressed,
+    );
+  }
+
+  Widget _toolbarDivider() {
+    return Container(
+      width: 1,
+      height: 28,
+      margin: const EdgeInsets.symmetric(horizontal: 2),
+      color: Colors.white24,
     );
   }
 
@@ -817,15 +857,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           style: const TextStyle(fontSize: 12),
         ),
         IconButton(
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.remove, size: 18),
+          icon: const Icon(Icons.remove, size: 20),
           tooltip: 'Уменьшить на 0,05 м',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          padding: EdgeInsets.zero,
           onPressed: () => onChanged(value - 0.05),
         ),
         IconButton(
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.add, size: 18),
+          icon: const Icon(Icons.add, size: 20),
           tooltip: 'Увеличить на 0,05 м',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          padding: EdgeInsets.zero,
           onPressed: () => onChanged(value + 0.05),
         ),
       ],
@@ -866,6 +908,20 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   Widget build(BuildContext context) {
     _ensureStage(context);
     final selected = _selectedElement;
+    if (_cameraFitPending) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_cameraFitPending) {
+          return;
+        }
+        final boundary = _canvasBoundaryKey.currentContext
+            ?.findRenderObject() as RenderRepaintBoundary?;
+        final size = boundary?.size;
+        if (size == null || size.isEmpty) {
+          return;
+        }
+        setState(() => _fitCameraToGallery(size));
+      });
+    }
     return Scaffold(
       appBar: AppBar(
         title: GestureDetector(
@@ -936,11 +992,23 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         onKeyEvent: _onKeyEvent,
         child: Column(
         children: <Widget>[
+          if (selected != null) _buildSelectionToolbar(selected),
+          if (_armedTool != null) _buildModeBanner(),
           Expanded(
             child: LayoutBuilder(
               builder: (BuildContext context, BoxConstraints constraints) {
                 final size = constraints.biggest;
-                return Listener(
+                return Stack(
+                  children: <Widget>[
+                    Listener(
+                  onPointerDown: (PointerDownEvent event) {
+                    final p = _Perspective(
+                      size,
+                      scale: _cameraScale,
+                      offset: _cameraOffset,
+                    );
+                    _pointerDownHit = _hitTestElement(p, event.localPosition);
+                  },
                   onPointerSignal: (PointerSignalEvent event) {
                     if (event is PointerScrollEvent) {
                       final factor = math.exp(-event.scrollDelta.dy / 400);
@@ -954,6 +1022,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     onScaleStart: (ScaleStartDetails details) {
                       if (details.pointerCount >= 2) {
                         setState(() {
+                          _pointerDownHit = null;
                           _cameraGesture = true;
                           _cameraStartScale = _cameraScale;
                           _cameraStartFocal = details.localFocalPoint;
@@ -985,7 +1054,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     },
                     onScaleEnd: (ScaleEndDetails details) {
                       if (_cameraGesture) {
-                        setState(() => _cameraGesture = false);
+                        setState(() {
+                          _cameraGesture = false;
+                          _pointerDownHit = null;
+                        });
                       } else {
                         _onPanEnd();
                       }
@@ -1006,12 +1078,29 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       ),
                     ),
                   ),
+                ),
+                Positioned(
+                    right: 12,
+                    bottom: 16,
+                    child: Column(
+                      children: <Widget>[
+                        _zoomButton(Icons.add, 'Приблизить', () {
+                          _zoomAt(size.center(Offset.zero), _cameraScale * 1.3);
+                        }),
+                        _zoomButton(Icons.remove, 'Отдалить', () {
+                          _zoomAt(size.center(Offset.zero), _cameraScale / 1.3);
+                        }),
+                        _zoomButton(Icons.center_focus_strong, 'Вписать галерею', () {
+                          setState(() => _fitCameraToGallery(size));
+                        }),
+                      ],
+                    ),
+                  ),
+                  ],
                 );
               },
             ),
           ),
-          if (selected != null) _buildSelectionToolbar(selected),
-          if (_armedTool != null) _buildModeBanner(),
           const SizedBox(height: 8),
         ],
         ),
@@ -2488,6 +2577,8 @@ class _GalleryPainter3D extends CustomPainter {
   bool shouldRepaint(covariant _GalleryPainter3D oldDelegate) =>
       oldDelegate.elements != elements ||
       oldDelegate.selectedId != selectedId ||
+      oldDelegate.cameraScale != cameraScale ||
+      oldDelegate.cameraOffset != cameraOffset ||
       oldDelegate.previewStart != previewStart ||
       oldDelegate.previewEnd != previewEnd;
 }
