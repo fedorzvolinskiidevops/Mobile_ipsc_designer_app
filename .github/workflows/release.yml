@@ -33,3 +33,29 @@ jobs:
         with:
           files: ipsc-stage-designer-${{ github.ref_name }}.apk
           generate_release_notes: true
+
+  release-ios:
+    name: Release iOS IPA (unsigned)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.0
+          channel: stable
+          cache: true
+      - name: Build iOS archive (no codesign)
+        run: >-
+          flutter build ipa --release --no-codesign
+          --export-method ad-hoc
+      - name: Pack unsigned IPA
+        run: >-
+          mkdir -p build/ios/Payload &&
+          cp -R build/ios/iphoneos/Runner.app build/ios/Payload/ &&
+          cd build/ios &&
+          zip -qr ipsc-stage-designer-${{ github.ref_name }}.ipa Payload
+      - name: Upload IPA to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/ios/ipsc-stage-designer-${{ github.ref_name }}.ipa
+          generate_release_notes: false
