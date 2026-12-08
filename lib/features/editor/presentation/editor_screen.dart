@@ -1447,16 +1447,17 @@ class GalleryPainter3D extends CustomPainter {
       ..shader = ui.Gradient.linear(
         Offset(0, 0),
         Offset(0, p.horizonY),
-        <Color>[const Color(0xFF8FB8D8), const Color(0xFFD9E6EF)],
+        <Color>[const Color(0xFF7FAFD4), const Color(0xFFDCEAF2)],
       );
     canvas.drawRect(
       Rect.fromLTWH(0, 0, size.width, p.horizonY),
       sky,
     );
-    // земля за валами
+    _drawClouds(canvas, size, p.horizonY);
+
     canvas.drawRect(
       Rect.fromLTWH(0, p.horizonY, size.width, size.height - p.horizonY),
-      Paint()..color = const Color(0xFF7A6A52),
+      Paint()..color = const Color(0xFF5E6C42),
     );
 
     final farFloorL =
@@ -1475,7 +1476,7 @@ class GalleryPainter3D extends CustomPainter {
     );
 
     // боковые земляные валы (рисуются первыми, дальний вал их перекроет)
-    final bermSide = Paint()..color = const Color(0xFF77865A);
+    final bermSide = Paint()..color = const Color(0xFF7A8A5A);
     for (final side in <double>[
       -_Perspective.stageHalfWidth,
       _Perspective.stageHalfWidth,
@@ -1501,9 +1502,37 @@ class GalleryPainter3D extends CustomPainter {
       ..lineTo(farTopR.dx, farTopR.dy)
       ..lineTo(farTopL.dx, farTopL.dy)
       ..close();
-    canvas.drawPath(farPath, Paint()..color = const Color(0xFF6B7A4A));
+    canvas.drawPath(farPath, Paint()..color = const Color(0xFF6E7E4E));
 
-    final strip = Paint()..color = const Color(0xFF847458);
+    // текстура травы на валах: короткие штрихи по склонам
+    final bermStroke = Paint()
+      ..color = const Color(0xFF5E6E44)
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round;
+    final bermSeed = math.Random(7);
+    for (final side in <double>[
+      -_Perspective.stageHalfWidth,
+      _Perspective.stageHalfWidth,
+    ]) {
+      for (var i = 0; i < 70; i++) {
+        final by =
+            _Perspective.farY + bermSeed.nextDouble() * (_Perspective.nearY - _Perspective.farY);
+        final bz = 0.05 + bermSeed.nextDouble() * (_Perspective.bermHeight - 0.15);
+        final a = p.pointAt(side * 1.02, by, bz);
+        final b = p.pointAt(side * 1.02, by, bz + 0.16);
+        canvas.drawLine(a, b, bermStroke);
+      }
+    }
+    for (var i = 0; i < 90; i++) {
+      final bx =
+          (bermSeed.nextDouble() * 2 - 1) * _Perspective.stageHalfWidth * 1.1;
+      final bz = 0.05 + bermSeed.nextDouble() * (_Perspective.bermHeight - 0.15);
+      final a = p.pointAt(bx, _Perspective.farY, bz);
+      final b = p.pointAt(bx, _Perspective.farY, bz + 0.16);
+      canvas.drawLine(a, b, bermStroke);
+    }
+
+    final strip = Paint()..color = const Color(0xFF8A7B5E);
     for (final pair in <List<double>>[
       [-_Perspective.stageHalfWidth, -_Perspective.corridorHalfWidth],
       [_Perspective.corridorHalfWidth, _Perspective.stageHalfWidth],
@@ -1548,9 +1577,36 @@ class GalleryPainter3D extends CustomPainter {
       )
       ..close();
     canvas.drawPath(floorPath, Paint()..color = const Color(0xFFA5A19A));
+    final floorNear =
+        p.floorPoint(-_Perspective.corridorHalfWidth, _Perspective.nearY);
+    final floorFar =
+        p.floorPoint(-_Perspective.corridorHalfWidth, _Perspective.farY);
+    final grass = Paint()
+      ..shader = ui.Gradient.linear(
+        floorNear,
+        floorFar,
+        <Color>[const Color(0xFF6D8C4C), const Color(0xFF52683C)],
+      );
+    canvas.drawPath(floorPath, grass);
+
+    // текстура газона: тонкие тёмные мазки вдоль глубины
+    final grassBlade = Paint()
+      ..color = const Color(0xFF4A613A)
+      ..strokeWidth = 1.2
+      ..strokeCap = StrokeCap.round;
+    final seed = math.Random(11);
+    for (var i = 0; i < 340; i++) {
+      final gx = (seed.nextDouble() * 2 - 1) * _Perspective.corridorHalfWidth;
+      final gy =
+          _Perspective.farY + seed.nextDouble() * (_Perspective.nearY - _Perspective.farY);
+      final gl = 0.25 + seed.nextDouble() * 0.35;
+      final a = p.floorPoint(gx, gy);
+      final b = p.floorPoint(gx, gy + gl);
+      canvas.drawLine(a, b, grassBlade);
+    }
 
     final gridLine = Paint()
-      ..color = Colors.white24
+      ..color = Colors.white.withValues(alpha: 0.14)
       ..strokeWidth = 1;
     for (double x = -5; x <= 5; x += 1) {
       canvas.drawLine(
@@ -1566,6 +1622,20 @@ class GalleryPainter3D extends CustomPainter {
         gridLine,
       );
     }
+
+    // линия огня: белая полоса с жёлтой окантовкой на ближнем крае
+    final fl = p.floorPoint(-_Perspective.corridorHalfWidth, _Perspective.nearY);
+    final fr = p.floorPoint(_Perspective.corridorHalfWidth, _Perspective.nearY);
+    final fireLinePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.85)
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(fl, fr, fireLinePaint);
+    final fireEdge = Paint()
+      ..color = const Color(0xFFF9C74F).withValues(alpha: 0.9)
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(fl, fr, fireEdge);
 
     final sorted = [...elements]
       ..sort((a, b) => a.position.dy.compareTo(b.position.dy));
@@ -1591,6 +1661,29 @@ class GalleryPainter3D extends CustomPainter {
       );
       canvas.drawCircle(a, 4, Paint()..color = Colors.yellowAccent);
       canvas.drawCircle(b, 4, Paint()..color = Colors.yellowAccent);
+    }
+  }
+
+  void _drawClouds(Canvas canvas, Size size, double horizonY) {
+    final cloudPaint = Paint()
+      ..color = const Color(0x66FFFFFF)
+      ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 6);
+    final cloudSeed = math.Random(3);
+    for (var i = 0; i < 6; i++) {
+      final cx = cloudSeed.nextDouble() * size.width;
+      final cy = horizonY * (0.25 + cloudSeed.nextDouble() * 0.55);
+      final s = 10 + cloudSeed.nextDouble() * 18;
+      canvas.drawCircle(Offset(cx, cy), s, cloudPaint);
+      canvas.drawCircle(
+        Offset(cx + s * 0.8, cy + s * 0.15),
+        s * 0.7,
+        cloudPaint,
+      );
+      canvas.drawCircle(
+        Offset(cx - s * 0.75, cy + s * 0.2),
+        s * 0.6,
+        cloudPaint,
+      );
     }
   }
 
