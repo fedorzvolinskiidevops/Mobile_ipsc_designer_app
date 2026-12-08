@@ -337,6 +337,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       final png = await _renderPrintSnapshot();
       await StagePdfExporter.export(_stage, png);
     } catch (error) {
+      if (error.toString().contains('Сохранение отменено')) {
+        return;
+      }
       messenger.showSnackBar(
         SnackBar(content: Text('Ошибка экспорта PDF: $error')),
       );
