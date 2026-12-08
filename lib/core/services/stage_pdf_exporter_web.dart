@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
-Future<void> chooseSaver(List<int> bytes, String filename) async {
+Future<bool> chooseSaver(List<int> bytes, String filename) async {
   final data = Uint8List.fromList(bytes);
   final blob = web.Blob(
     <JSAny>[data.toJS].jsify()! as JSArray<web.BlobPart>,
@@ -17,4 +17,5 @@ Future<void> chooseSaver(List<int> bytes, String filename) async {
   anchor.click();
   anchor.remove();
   web.URL.revokeObjectURL(url);
+  return true;
 }

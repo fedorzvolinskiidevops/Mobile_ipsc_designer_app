@@ -49,11 +49,11 @@ class StagePdfExporter {
         stage.briefing.safetyAngle,
       ];
 
-  static Future<void> export(Stage stage, Uint8List snapshotPng) async {
+  static Future<bool> export(Stage stage, Uint8List snapshotPng) async {
     final font = await loadTitleFont();
     final doc = buildDocument(stage, snapshotPng, font);
     final bytes = await doc.save();
-    await pdfSaver(bytes, _fileName(stage));
+    return pdfSaver(bytes, _fileName(stage));
   }
 
   /// Одна страница A4: название → картинка галереи → 9 строк брифинга.

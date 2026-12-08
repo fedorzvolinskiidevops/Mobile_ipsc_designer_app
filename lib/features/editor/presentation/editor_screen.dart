@@ -357,17 +357,20 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     try {
       await WidgetsBinding.instance.endOfFrame;
       final png = await _renderPrintSnapshot();
-      await StagePdfExporter.export(_stage, png);
-    } catch (error) {
-      if (error.toString().contains('Сохранение отменено')) {
-        return;
+      final saved = await StagePdfExporter.export(_stage, png);
+      if (!saved) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Сохранение отменено')),
+        );
       }
+    } catch (error) {
       messenger.showSnackBar(
         SnackBar(content: Text('Ошибка экспорта PDF: $error')),
       );
-    }
-    if (mounted) {
-      setState(() => _exporting = false);
+    } finally {
+      if (mounted) {
+        setState(() => _exporting = false);
+      }
     }
   }
 
