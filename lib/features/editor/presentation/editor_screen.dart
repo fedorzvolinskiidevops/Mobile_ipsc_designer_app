@@ -92,6 +92,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     return null;
   }
 
+  int get _targetCount => _stage.elements
+      .where((element) =>
+          targetPropCategories.contains(element.type.category))
+      .length;
+
   void _updateStage(Stage stage) {
     setState(() {
       _stage = stage;
@@ -170,11 +175,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   Future<void> _editBriefing() async {
     final b = _stage.briefing;
+    final autoTargets = stageTargetsSummary(_stage.elements);
     final controllers = <String, TextEditingController>{
       'exerciseKind': TextEditingController(text: b.exerciseKind),
       'minShots': TextEditingController(text: b.minShots),
       'maxPoints': TextEditingController(text: b.maxPoints),
-      'targets': TextEditingController(text: b.targets),
+      'targets': TextEditingController(
+        text: b.targets.isEmpty ? autoTargets : b.targets,
+      ),
       'weaponPosition': TextEditingController(text: b.weaponPosition),
       'startPosition': TextEditingController(text: b.startPosition),
       'procedure': TextEditingController(text: b.procedure),
@@ -185,7 +193,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       context: context,
       builder: (BuildContext dialogContext) {
         return StatefulBuilder(
-          builder: (BuildContext context, void Function(void Function()) _) {
+          builder: (BuildContext context, void Function(void Function()) setState) {
             return AlertDialog(
               title: const Text('Брифинг упражнения'),
               content: SizedBox(
@@ -212,6 +220,20 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         controllers,
                         '3. Максимум очков',
                         'maxPoints',
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () => setState(() {
+                              controllers['targets']!.text =
+                                  stageTargetsSummary(_stage.elements);
+                            }),
+                            icon: const Icon(Icons.auto_fix_high, size: 18),
+                            label: const Text('Заполнить по галерее'),
+                          ),
+                        ),
                       ),
                       _briefingField(
                         controllers,
@@ -1256,7 +1278,41 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       appBar: AppBar(
         title: GestureDetector(
           onTap: _renameStage,
-          child: Text(_stage.title),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Flexible(
+                child: Text(_stage.title, overflow: TextOverflow.ellipsis),
+              ),
+              if (_targetCount > 0) ...<Widget>[
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .secondaryContainer,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const Icon(Icons.adjust, size: 14),
+                      const SizedBox(width: 4),
+                      Text(
+                        '$_targetCount',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
         actions: <Widget>[
           IconButton(

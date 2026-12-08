@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_ipsc_designer_app/core/models/print_camera.dart';
@@ -125,5 +126,68 @@ void main() {
     expect(PrintCamera.elementBottomZ(StageElementType.stopTape), 0);
     expect(PrintCamera.elementBottomZ(StageElementType.ipscStandart), 0);
     expect(math.pi, isNotNaN);
+  });
+
+  test('Одиночная мишень: галерея (валы и линия огня) остаётся в кадре', () {
+    final camera = PrintCamera.fit(
+      elements: const [
+        StageElement(
+          id: 'one',
+          type: StageElementType.ipscStandart,
+          position: Offset(0, 40),
+          width: 0.45,
+          height: 0.8,
+        ),
+      ],
+      width: canvasW,
+      height: canvasH,
+    );
+
+    // Углы дальней земляной стены и линия огня обязаны попасть в кадр.
+    final halfSpan = PrintCamera.stageHalfWidth * 1.13;
+    for (final x in <double>[-halfSpan, halfSpan]) {
+      final bermTop = _projectToCanvas(
+        x,
+        PrintCamera.farY,
+        PrintCamera.bermHeight,
+        width: canvasW,
+        height: canvasH,
+        scale: camera.scale,
+        offset: camera.offset,
+      );
+      expect(bermTop.dx, greaterThanOrEqualTo(-0.01),
+          reason: 'berm top x=$x left out of canvas');
+      expect(bermTop.dx, lessThanOrEqualTo(canvasW + 0.01),
+          reason: 'berm top x=$x right out of canvas');
+      expect(bermTop.dy, greaterThanOrEqualTo(-0.01),
+          reason: 'berm top x=$x above canvas');
+
+      final fireLine = _projectToCanvas(
+        x,
+        PrintCamera.nearY,
+        0,
+        width: canvasW,
+        height: canvasH,
+        scale: camera.scale,
+        offset: camera.offset,
+      );
+      expect(fireLine.dy, lessThanOrEqualTo(canvasH + 0.01),
+          reason: 'fire line x=$x below canvas');
+    }
+
+    // Сама мишень тоже в кадре.
+    final target = _projectToCanvas(
+      0,
+      40,
+      0.8,
+      width: canvasW,
+      height: canvasH,
+      scale: camera.scale,
+      offset: camera.offset,
+    );
+    expect(
+      Rect.fromLTWH(0, 0, canvasW, canvasH).contains(target),
+      isTrue,
+    );
   });
 }

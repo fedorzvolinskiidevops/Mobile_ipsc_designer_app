@@ -161,3 +161,22 @@ class StageElement {
     );
   }
 }
+
+const Set<PropCategory> targetPropCategories = <PropCategory>{
+  PropCategory.ipscTargets,
+  PropCategory.steel,
+  PropCategory.movers,
+};
+
+String stageTargetsSummary(Iterable<StageElement> elements) {
+  final counts = <String, int>{};
+  for (final element in elements) {
+    if (!targetPropCategories.contains(element.type.category)) {
+      continue;
+    }
+    counts[element.type.label] = (counts[element.type.label] ?? 0) + 1;
+  }
+  return counts.entries
+      .map((entry) => '${entry.key} ${entry.value}')
+      .join(', ');
+}

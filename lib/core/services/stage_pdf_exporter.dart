@@ -6,6 +6,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../models/stage.dart';
+import '../models/stage_element.dart';
 import 'pdf_saver.dart';
 
 class StagePdfExporter {
@@ -26,16 +27,26 @@ class StagePdfExporter {
     'Угол безопасности',
   ];
 
-  static List<String> _briefingValues(StageBriefing briefing) => <String>[
-        briefing.exerciseKind,
-        briefing.minShots,
-        briefing.maxPoints,
-        briefing.targets,
-        briefing.weaponPosition,
-        briefing.startPosition,
-        briefing.procedure,
-        briefing.startSignal,
-        briefing.safetyAngle,
+  /// Значение поля «Мишени»: ручное из брифинга, иначе автосводка по галерее.
+  @visibleForTesting
+  static String effectiveTargets(Stage stage) {
+    final manual = stage.briefing.targets.trim();
+    if (manual.isNotEmpty) {
+      return manual;
+    }
+    return stageTargetsSummary(stage.elements);
+  }
+
+  static List<String> _briefingValues(Stage stage) => <String>[
+        stage.briefing.exerciseKind,
+        stage.briefing.minShots,
+        stage.briefing.maxPoints,
+        effectiveTargets(stage),
+        stage.briefing.weaponPosition,
+        stage.briefing.startPosition,
+        stage.briefing.procedure,
+        stage.briefing.startSignal,
+        stage.briefing.safetyAngle,
       ];
 
   static Future<void> export(Stage stage, Uint8List snapshotPng) async {
@@ -45,6 +56,7 @@ class StagePdfExporter {
     await pdfSaver(bytes, _fileName(stage));
   }
 
+  /// Одна страница A4: название → картинка галереи → 9 строк брифинга.
   @visibleForTesting
   static pw.Document buildDocument(
     Stage stage,
@@ -52,7 +64,7 @@ class StagePdfExporter {
     pw.Font titleFont,
   ) {
     final doc = pw.Document();
-    final pageFormat = PdfPageFormat.a4.landscape;
+    final pageFormat = PdfPageFormat.a4;
     final image = pw.MemoryImage(snapshotPng);
     final font = titleFont;
     final pngW = _pngWidth(snapshotPng).toDouble();
@@ -60,34 +72,10 @@ class StagePdfExporter {
     if (pngW <= 0 || pngH <= 0) {
       throw Exception('Некорректный PNG снапшота канваса');
     }
-    final fitted = fitImageSize(pngW, pngH, pageFormat);
-    final briefingFitted = fitBriefingImageSize(pngW, pngH, PdfPageFormat.a4);
+    final fitted = fitBriefingImageSize(pngW, pngH, pageFormat);
     doc.addPage(
       pw.Page(
         pageFormat: pageFormat,
-        build: (pw.Context context) => pw.Center(
-          child: pw.Column(
-            mainAxisSize: pw.MainAxisSize.min,
-            children: <pw.Widget>[
-              pw.Text(
-                stage.title,
-                maxLines: 1,
-                style: pw.TextStyle(
-                  font: font,
-                  fontSize: 18,
-                  fontWeight: pw.FontWeight.bold,
-                ),
-              ),
-              pw.SizedBox(height: 10),
-              pw.Image(image, width: fitted.width, height: fitted.height),
-            ],
-          ),
-        ),
-      ),
-    );
-    doc.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat.a4,
         build: (pw.Context context) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: <pw.Widget>[
@@ -105,8 +93,8 @@ class StagePdfExporter {
             pw.Center(
               child: pw.Image(
                 image,
-                width: briefingFitted.width,
-                height: briefingFitted.height,
+                width: fitted.width,
+                height: fitted.height,
               ),
             ),
             pw.SizedBox(height: 16),
@@ -118,7 +106,7 @@ class StagePdfExporter {
                   for (final (index, label) in briefingLabels.indexed)
                     _briefingRow(
                       '${index + 1}. $label',
-                      _briefingValues(stage.briefing)[index],
+                      _briefingValues(stage)[index],
                       font,
                     ),
                 ],
@@ -162,33 +150,8 @@ class StagePdfExporter {
     return pw.Font.ttf(data);
   }
 
-  @visibleForTesting
-  static ({double width, double height}) fitImageSize(
-    double imgW,
-    double imgH,
-    PdfPageFormat pageFormat,
-  ) {
-    // PdfPageFormat.a4 carries marginAll = 2 cm on every side; the image must
-    // fit the remaining area, not width/height minus a small custom inset.
-    // A vertical pw.Column silently drops children that exceed the page
-    // content height, so the fit must stay strictly inside those margins.
-    const titleH = 28.0;
-    const gapH = 10.0;
-    final pageW = pageFormat.width - pageFormat.marginLeft - pageFormat.marginRight;
-    final availH =
-        pageFormat.height - pageFormat.marginTop - pageFormat.marginBottom - titleH - gapH;
-    final ratio = imgW / imgH;
-    double w = pageW;
-    double h = w / ratio;
-    if (h > availH) {
-      h = availH;
-      w = h * ratio;
-    }
-    return (width: w, height: h);
-  }
-
-  /// Подгонка фото под портретную страницу брифинга: сверху заголовок,
-  /// снизу 9 строк брифинга, всё должно уместиться в поля A4.
+  /// Подгонка фото под портретную страницу: сверху заголовок,
+  /// ниже картинка, затем 9 строк брифинга, всё внутри полей A4.
   @visibleForTesting
   static ({double width, double height}) fitBriefingImageSize(
     double imgW,
