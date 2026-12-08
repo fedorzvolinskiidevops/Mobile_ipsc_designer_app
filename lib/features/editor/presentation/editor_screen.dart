@@ -543,6 +543,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             element.position +
                 Offset(-hw * cosR + hh * sinR, -hw * sinR - hh * cosR),
           ),
+          (
+            element.position +
+                Offset(hw * cosR + hh * sinR, hw * sinR - hh * cosR),
+            element.position +
+                Offset(hw * cosR - hh * sinR, hw * sinR + hh * cosR),
+          ),
+          (
+            element.position +
+                Offset(-hw * cosR - hh * sinR, -hw * sinR + hh * cosR),
+            element.position +
+                Offset(-hw * cosR + hh * sinR, -hw * sinR - hh * cosR),
+          ),
         ];
         var frameChanged = false;
         final extra = <StageElement>[];
