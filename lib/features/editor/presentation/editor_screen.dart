@@ -1794,21 +1794,22 @@ class GalleryPainter3D extends CustomPainter {
         _drawPopper(canvas, rect, isSelected, const Color(0xFFD32F2F));
         break;
       case StageElementType.ipscStandart:
-        _drawIpscStandart(canvas, rect, isSelected, Colors.white);
+        _drawIpscStandart(canvas, p, element, isSelected, Colors.white);
         break;
       case StageElementType.nsIpsc:
-        _drawIpscStandart(canvas, rect, isSelected, const Color(0xFFD32F2F));
+        _drawIpscStandart(canvas, p, element, isSelected, const Color(0xFFD32F2F));
         break;
       case StageElementType.ipscMini:
-        _drawIpscMini(canvas, rect, isSelected, Colors.white);
+        _drawIpscMini(canvas, p, element, isSelected, Colors.white);
         break;
       case StageElementType.nsIpscMini:
-        _drawIpscMini(canvas, rect, isSelected, const Color(0xFFD32F2F));
+        _drawIpscMini(canvas, p, element, isSelected, const Color(0xFFD32F2F));
         break;
       case StageElementType.ipscMikro:
         _drawIpscMini(
           canvas,
-          rect,
+          p,
+          element,
           isSelected,
           Colors.white,
           cardHeightFactor: 0.20,
@@ -1936,106 +1937,205 @@ class GalleryPainter3D extends CustomPainter {
     return path;
   }
 
+  void _ipscWoodLegs3D(
+    Canvas canvas,
+    _Perspective p,
+    double x,
+    double y, {
+    required double legHalf,
+    required double topZ,
+    double barZ = 0,
+  }) {
+    final ws = p.widthScale(y);
+    final slatFill = Paint()..color = const Color(0xFFD9B98A);
+    final slatEdge = Paint()
+      ..color = const Color(0xFF9A7B52)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.008 * ws, 0.6);
+    final slatShade = Paint()
+      ..color = const Color(0xFFB99767)
+      ..strokeWidth = math.max(0.010 * ws, 0.8);
+    final base = Paint()
+      ..color = _cardOutline
+      ..strokeWidth = math.max(0.020 * ws, 1.6)
+      ..strokeCap = StrokeCap.round;
+    final slatW = math.max(0.035 * ws, 3.0);
+
+    void board(Offset a, Offset b) {
+      final dir = b - a;
+      final len = dir.distance;
+      final n = len == 0 ? const Offset(0, 1) : Offset(-dir.dy, dir.dx) / len;
+      final half = slatW / 2;
+      final path = Path()
+        ..moveTo(a.dx + n.dx * half, a.dy + n.dy * half)
+        ..lineTo(b.dx + n.dx * half, b.dy + n.dy * half)
+        ..lineTo(b.dx - n.dx * half, b.dy - n.dy * half)
+        ..lineTo(a.dx - n.dx * half, a.dy - n.dy * half)
+        ..close();
+      canvas.drawPath(path, slatFill);
+      canvas.drawPath(path, slatEdge);
+    }
+
+    board(p.pointAt(x - legHalf, y, 0), p.pointAt(x - legHalf, y, topZ));
+    board(p.pointAt(x + legHalf, y, 0), p.pointAt(x + legHalf, y, topZ));
+    canvas.drawLine(
+      p.pointAt(x - legHalf, y, topZ * 0.36),
+      p.pointAt(x - legHalf, y, topZ * 0.50),
+      slatShade,
+    );
+    canvas.drawLine(
+      p.pointAt(x + legHalf, y, topZ * 0.36),
+      p.pointAt(x + legHalf, y, topZ * 0.50),
+      slatShade,
+    );
+
+    if (barZ <= 0) return;
+    canvas.drawLine(p.pointAt(x - legHalf, y, barZ), p.pointAt(x + legHalf, y, barZ), base);
+    canvas.drawLine(p.pointAt(x - legHalf, y, 0), p.pointAt(x - legHalf, y, barZ), base);
+    canvas.drawLine(p.pointAt(x + legHalf, y, 0), p.pointAt(x + legHalf, y, barZ), base);
+  }
+
+
   void _drawIpscStandart(
     Canvas canvas,
-    Rect rect,
+    _Perspective p,
+    StageElement element,
     bool isSelected,
     Color fill,
   ) {
-    final cardRect = Rect.fromLTWH(
-      rect.left,
-      rect.top,
-      rect.width,
-      rect.height * 0.65,
+    final x = element.position.dx;
+    final y = element.position.dy;
+    final halfW = element.width / 2;
+    final h = element.height;
+
+
+    final legHalf = halfW * 0.80;
+    final barZ = h * 0.12;
+    final cardBotZ = h * 0.50;
+    final cardTopZ = h * 0.98;
+
+    _ipscWoodLegs3D(
+      canvas,
+      p,
+      x,
+      y,
+      legHalf: legHalf,
+      topZ: cardBotZ,
+      barZ: barZ,
     );
-    final legW = math.max(cardRect.width * 0.07, 1.5);
-    final legH = rect.bottom - cardRect.bottom;
-    final legPaint = Paint()..color = _cardOutline;
-    canvas.drawRect(
-      Rect.fromLTWH(
-        cardRect.left + cardRect.width * 0.28,
-        cardRect.bottom - legH * 0.06,
-        legW,
-        legH,
-      ),
-      legPaint,
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(
-        cardRect.right - cardRect.width * 0.28 - legW,
-        cardRect.bottom - legH * 0.06,
-        legW,
-        legH,
-      ),
-      legPaint,
-    );
-    final shape = _roundedOctagonPath(cardRect);
-    canvas.drawPath(shape, Paint()..color = fill);
-    final inset = cardRect.width * 0.09;
+
+    final cardTop = p.pointAt(x, y, cardTopZ).dy;
+    final cardBottom = p.pointAt(x, y, cardBotZ).dy;
+    final left = p.pointAt(x - halfW * 0.92, y, 0).dx;
+    final right = p.pointAt(x + halfW * 0.92, y, 0).dx;
+    final cutW = (right - left) * 0.28;
+    final cutH = (cardBottom - cardTop) * 0.27;
+
+    final pts = <Offset>[
+      Offset(left + cutW, cardTop),
+      Offset(right - cutW, cardTop),
+      Offset(right, cardTop + cutH),
+      Offset(right, cardBottom - cutH),
+      Offset(right - cutW, cardBottom),
+      Offset(left + cutW, cardBottom),
+      Offset(left, cardBottom - cutH),
+      Offset(left, cardTop + cutH),
+    ];
+    final center = Offset((left + right) / 2, (cardTop + cardBottom) / 2);
+    final oct = Path()..moveTo(pts[0].dx, pts[0].dy);
+    for (var k = 1; k < pts.length; k++) {
+      oct.lineTo(pts[k].dx, pts[k].dy);
+    }
+    oct.close();
+    canvas.drawPath(oct, Paint()..color = fill);
+    final inset = (right - left) * 0.10;
     if (inset > 0.5) {
+      final inner = <Offset>[
+        for (final pt in pts) Offset.lerp(center, pt, 0.80)!,
+      ];
+      final zone = Path()..moveTo(inner[0].dx, inner[0].dy);
+      for (var k = 1; k < inner.length; k++) {
+        zone.lineTo(inner[k].dx, inner[k].dy);
+      }
+      zone.close();
       canvas.drawPath(
-        _roundedOctagonPath(cardRect.deflate(inset)),
+        zone,
         Paint()
           ..color = _cardOutline
           ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(cardRect.width * 0.02, 0.8),
+          ..strokeWidth = math.max((right - left) * 0.018, 0.7),
       );
     }
     canvas.drawPath(
-      shape,
+      oct,
       Paint()
-        ..color = _cardOutline
+        ..color = const Color(0xFF141414)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 2.5 : 1.2,
+        ..strokeWidth = isSelected
+            ? math.max(0.02 * p.widthScale(y), 2.5)
+            : math.max(0.012 * p.widthScale(y), 0.8),
     );
   }
 
   void _drawIpscMini(
     Canvas canvas,
-    Rect rect,
+    _Perspective p,
+    StageElement element,
     bool isSelected,
     Color fill, {
     double cardHeightFactor = 0.34,
   }) {
-    final cardW = rect.width * 0.62;
-    final cardRect = Rect.fromLTWH(
-      rect.center.dx - cardW / 2,
-      rect.top,
-      cardW,
-      rect.height * cardHeightFactor,
+    final x = element.position.dx;
+    final y = element.position.dy;
+    final halfW = element.width / 2;
+    final h = element.height;
+    final cardBotZ = h * (1 - cardHeightFactor);
+
+    _ipscWoodLegs3D(
+      canvas,
+      p,
+      x,
+      y,
+      legHalf: halfW * 0.80,
+      topZ: cardBotZ,
+      barZ: h * 0.12,
     );
-    final legW = math.max(rect.width * 0.05, 1.0);
-    final legH = rect.bottom - cardRect.bottom;
-    final legPaint = Paint()..color = _cardOutline;
-    final spacing = rect.width * 0.16;
-    canvas.drawRect(
-      Rect.fromLTWH(
-        rect.center.dx - spacing - legW / 2,
-        cardRect.bottom - legH * 0.04,
-        legW,
-        legH,
-      ),
-      legPaint,
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(
-        rect.center.dx + spacing - legW / 2,
-        cardRect.bottom - legH * 0.04,
-        legW,
-        legH,
-      ),
-      legPaint,
-    );
-    final shape = _roundedOctagonPath(cardRect, corner: 0.10);
-    canvas.drawPath(shape, Paint()..color = fill);
+
+    final cardTop = p.pointAt(x, y, h).dy;
+    final cardBottom = p.pointAt(x, y, cardBotZ).dy;
+    final left = p.pointAt(x - halfW * 0.92, y, 0).dx;
+    final right = p.pointAt(x + halfW * 0.92, y, 0).dx;
+    final cutW = (right - left) * 0.24;
+    final cutH = (cardBottom - cardTop) * 0.26;
+
+    final pts = <Offset>[
+      Offset(left + cutW, cardTop),
+      Offset(right - cutW, cardTop),
+      Offset(right, cardTop + cutH),
+      Offset(right, cardBottom - cutH),
+      Offset(right - cutW, cardBottom),
+      Offset(left + cutW, cardBottom),
+      Offset(left, cardBottom - cutH),
+      Offset(left, cardTop + cutH),
+    ];
+    final oct = Path()..moveTo(pts[0].dx, pts[0].dy);
+    for (var k = 1; k < pts.length; k++) {
+      oct.lineTo(pts[k].dx, pts[k].dy);
+    }
+    oct.close();
+    canvas.drawPath(oct, Paint()..color = fill);
     canvas.drawPath(
-      shape,
+      oct,
       Paint()
-        ..color = _cardOutline
+        ..color = const Color(0xFF141414)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 2 : 1,
+        ..strokeWidth = isSelected
+            ? math.max(0.02 * p.widthScale(y), 2.0)
+            : math.max(0.012 * p.widthScale(y), 0.8),
     );
   }
+
+
 
   void _drawPopper(
     Canvas canvas,
@@ -2511,25 +2611,19 @@ class GalleryPainter3D extends CustomPainter {
     final x = element.position.dx;
     final y = element.position.dy;
     final halfW = element.width / 2;
-    final legOffset = halfW * 0.86;
-    final steel = Paint()
-      ..color = const Color(0xFF3A3A42)
-      ..strokeWidth = math.max(0.03 * p.widthScale(y), 1.1)
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawLine(
-      p.pointAt(x - legOffset, y, 0),
-      p.pointAt(x - legOffset, y, element.height),
-      steel,
-    );
-    canvas.drawLine(
-      p.pointAt(x + legOffset, y, 0),
-      p.pointAt(x + legOffset, y, element.height),
-      steel,
-    );
-
-    final cardsTop = element.height * 0.04;
+    final legHalf = halfW * 0.86;
+    final cardsTop = element.height * 0.12;
     final cardsBot = element.height * 0.98;
+
+    _ipscWoodLegs3D(
+      canvas,
+      p,
+      x,
+      y,
+      legHalf: legHalf,
+      topZ: cardsTop,
+      barZ: element.height * 0.05,
+    );
     final plateH = (cardsBot - cardsTop) / count;
     final half = halfW * 0.92;
     final left = p.pointAt(x - half, y, 0).dx;

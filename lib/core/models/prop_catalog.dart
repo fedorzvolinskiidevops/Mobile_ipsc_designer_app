@@ -1,5 +1,5 @@
 enum PropCategory {
-  ipscTargets('МИШЕНИ IPSC'),
+  ipscTargets('КАРТОННЫЕ МИШЕНИ'),
   steel('МЕТАЛЛИЧЕСКИЕ МИШЕНИ'),
   movers('ДВИЖУЩИЕСЯ И АКТИВАТОРЫ'),
   visualBarriers('ДЕКОРАЦИИ'),
