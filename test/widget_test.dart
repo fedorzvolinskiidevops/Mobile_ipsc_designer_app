@@ -320,4 +320,51 @@ void main() {
       greaterThan(1.0),
     );
   });
+
+  testWidgets('Диалог брифинга: 9 полей, поля 8–9 сохраняются',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Создать'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.description_outlined));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Брифинг упражнения'), findsOneWidget);
+    expect(find.text('1. Вид упражнения'), findsOneWidget);
+    expect(find.text('2. Минимум выстрелов'), findsOneWidget);
+    expect(find.text('3. Максимум очков'), findsOneWidget);
+    expect(find.text('4. Мишени'), findsOneWidget);
+    expect(find.text('5. Положение оружия'), findsOneWidget);
+    expect(find.text('6. Стартовое положение'), findsOneWidget);
+    expect(find.text('7. Процедура выполнения'), findsOneWidget);
+    expect(find.text('8. Старт по'), findsOneWidget);
+    expect(find.text('9. Угол безопасности'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, '8. Старт по'),
+      'По звуку',
+    );
+    await tester.pump();
+    await tester.enterText(
+      find.widgetWithText(TextField, '9. Угол безопасности'),
+      '180',
+    );
+    await tester.pump();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Применить'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.description_outlined));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'По звуку'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '180'), findsOneWidget);
+  });
 }

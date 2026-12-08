@@ -168,6 +168,139 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     _updateStage(_stage.copyWith(title: newTitle));
   }
 
+  Future<void> _editBriefing() async {
+    final b = _stage.briefing;
+    final controllers = <String, TextEditingController>{
+      'exerciseKind': TextEditingController(text: b.exerciseKind),
+      'minShots': TextEditingController(text: b.minShots),
+      'maxPoints': TextEditingController(text: b.maxPoints),
+      'targets': TextEditingController(text: b.targets),
+      'weaponPosition': TextEditingController(text: b.weaponPosition),
+      'startPosition': TextEditingController(text: b.startPosition),
+      'procedure': TextEditingController(text: b.procedure),
+      'startSignal': TextEditingController(text: b.startSignal),
+      'safetyAngle': TextEditingController(text: b.safetyAngle),
+    };
+    final result = await showDialog<StageBriefing>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (BuildContext context, void Function(void Function()) _) {
+            return AlertDialog(
+              title: const Text('Брифинг упражнения'),
+              content: SizedBox(
+                width: 420,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.heightOf(context) * 0.6,
+                    maxWidth: 420,
+                  ),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: <Widget>[
+                      _briefingField(
+                        controllers,
+                        '1. Вид упражнения',
+                        'exerciseKind',
+                      ),
+                      _briefingField(
+                        controllers,
+                        '2. Минимум выстрелов',
+                        'minShots',
+                      ),
+                      _briefingField(
+                        controllers,
+                        '3. Максимум очков',
+                        'maxPoints',
+                      ),
+                      _briefingField(
+                        controllers,
+                        '4. Мишени',
+                        'targets',
+                      ),
+                      _briefingField(
+                        controllers,
+                        '5. Положение оружия',
+                        'weaponPosition',
+                      ),
+                      _briefingField(
+                        controllers,
+                        '6. Стартовое положение',
+                        'startPosition',
+                      ),
+                      _briefingField(
+                        controllers,
+                        '7. Процедура выполнения',
+                        'procedure',
+                        maxLines: 3,
+                      ),
+                      _briefingField(controllers, '8. Старт по', 'startSignal'),
+                      _briefingField(
+                        controllers,
+                        '9. Угол безопасности',
+                        'safetyAngle',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Отмена'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(
+                    StageBriefing(
+                      exerciseKind: controllers['exerciseKind']!.text.trim(),
+                      minShots: controllers['minShots']!.text.trim(),
+                      maxPoints: controllers['maxPoints']!.text.trim(),
+                      targets: controllers['targets']!.text.trim(),
+                      weaponPosition:
+                          controllers['weaponPosition']!.text.trim(),
+                      startPosition: controllers['startPosition']!.text.trim(),
+                      procedure: controllers['procedure']!.text.trim(),
+                      startSignal: controllers['startSignal']!.text.trim(),
+                      safetyAngle: controllers['safetyAngle']!.text.trim(),
+                    ),
+                  ),
+                  child: const Text('Применить'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    for (final controller in controllers.values) {
+      controller.dispose();
+    }
+    if (result == null) {
+      return;
+    }
+    _updateStage(_stage.copyWith(briefing: result));
+  }
+
+  Widget _briefingField(
+    Map<String, TextEditingController> controllers,
+    String label,
+    String key, {
+    int maxLines = 1,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: TextField(
+        controller: controllers[key],
+        maxLines: maxLines,
+        decoration: InputDecoration(
+          labelText: label,
+          isDense: true,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+    );
+  }
+
   Future<void> _save() async {
     if (_saving) {
       return;
@@ -1154,6 +1287,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             icon: const Icon(Icons.edit_outlined),
             tooltip: 'Переименовать',
             onPressed: _renameStage,
+          ),
+          IconButton(
+            icon: const Icon(Icons.description_outlined),
+            tooltip: 'Брифинг упражнения',
+            onPressed: _editBriefing,
           ),
           IconButton(
             icon: _saving

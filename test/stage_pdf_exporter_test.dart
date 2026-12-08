@@ -131,4 +131,58 @@ void main() {
     expect(ascii.contains('Roboto-Bold'), isTrue,
         reason: 'title must use the bundled Roboto font, not Helvetica');
   });
+
+  test('fitBriefingImageSize keeps image inside a4 portrait content area', () {
+    final format = PdfPageFormat.a4;
+    final contentW = format.width - format.marginLeft - format.marginRight;
+    final availH = format.height -
+        format.marginTop -
+        format.marginBottom -
+        28.0 -
+        10.0 -
+        16.0 -
+        9 * 24.0;
+    for (final (w, h) in [(800, 600), (1600, 900), (4, 4), (2400, 1600)]) {
+      final size = StagePdfExporter.fitBriefingImageSize(
+        w.toDouble(),
+        h.toDouble(),
+        format,
+      );
+      expect(size.width, lessThanOrEqualTo(contentW));
+      expect(size.height, lessThanOrEqualTo(availH + 0.1));
+      expect(size.width, greaterThan(0));
+      expect(size.height, greaterThan(0));
+    }
+  });
+
+  test('buildDocument creates briefing page with all 9 items', () async {
+    final font = await StagePdfExporter.loadTitleFont();
+    final stage = Stage(
+      id: 's1',
+      title: 'Брифинг-стейдж',
+      briefing: const StageBriefing(
+        exerciseKind: 'Стандарт',
+        minShots: '12',
+        procedure: 'По сигналу двигаться справа налево',
+      ),
+    );
+    final doc = StagePdfExporter.buildDocument(stage, makePng(800, 600), font);
+    final bytes = await doc.save();
+
+    final labels = StagePdfExporter.briefingLabels;
+    expect(labels, hasLength(9));
+    expect(labels[0], 'Вид упражнения');
+    expect(labels[1], 'Минимум выстрелов');
+    expect(labels[2], 'Максимум очков');
+    expect(labels[3], 'Мишени');
+    expect(labels[4], 'Положение оружия');
+    expect(labels[5], 'Стартовое положение');
+    expect(labels[6], 'Процедура выполнения');
+    expect(labels[7], 'Старт по');
+    expect(labels[8], 'Угол безопасности');
+
+    final ascii = String.fromCharCodes(bytes);
+    expect(ascii.contains('/Count 2'), isTrue,
+        reason: 'PDF must contain 2 pages: stage image + briefing');
+  });
 }

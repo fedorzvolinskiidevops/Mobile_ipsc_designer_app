@@ -67,6 +67,17 @@ void main() {
       id: '22222222-2222-2222-2222-222222222222',
       title: 'Тест-стейдж',
       elements: [element],
+      briefing: const StageBriefing(
+        exerciseKind: 'Стандарт',
+        minShots: '12',
+        maxPoints: '120',
+        targets: '8 картонных, 2 поппера',
+        weaponPosition: 'Пистолет в кобуре',
+        startPosition: 'Стоя, руки опущены',
+        procedure: 'По сигналу...',
+        startSignal: 'По звуку',
+        safetyAngle: '180',
+      ),
     );
 
     await repository.saveStage(stage);
@@ -84,6 +95,31 @@ void main() {
     expect(restored.pitch, -12);
     expect(restored.width, 0.35);
     expect(restored.height, 0.56);
+    expect(saved.briefing.exerciseKind, 'Стандарт');
+    expect(saved.briefing.minShots, '12');
+    expect(saved.briefing.maxPoints, '120');
+    expect(saved.briefing.targets, '8 картонных, 2 поппера');
+    expect(saved.briefing.weaponPosition, 'Пистолет в кобуре');
+    expect(saved.briefing.startPosition, 'Стоя, руки опущены');
+    expect(saved.briefing.procedure, 'По сигналу...');
+    expect(saved.briefing.startSignal, 'По звуку');
+    expect(saved.briefing.safetyAngle, '180');
+  });
+
+  test('Старый стейдж без брифинга читается с пустыми полями', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('stages.v1', '''
+[
+  {"id": "old-1", "title": "Старый", "elements": []}
+]
+''');
+    final repository = LocalStagesRepository(prefs);
+
+    final stages = await repository.listStages();
+    expect(stages, hasLength(1));
+    expect(stages.single.briefing.exerciseKind, isEmpty);
+    expect(stages.single.briefing.safetyAngle, isEmpty);
   });
 
   test('Новый стейдж вставляется в начало списка', () async {
