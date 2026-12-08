@@ -97,10 +97,16 @@ jobs:
         run: flutter build macos --release
       - name: Pack ZIP
         run: |
-          cd build/macos/Build/Products/Release
-          zip -qr ipsc-stage-designer-${{ github.ref_name }}-macos.zip Runner.app
+          ls -la build/macos/Build/Products/Release || true
+          app_path=$(find build/macos/Build/Products -maxdepth 3 -name '*.app' | head -1)
+          if [ -z "$app_path" ]; then
+            echo 'No .app found in build products' && exit 1
+          fi
+          echo "Found app: $app_path"
+          cd "$(dirname "$app_path")"
+          zip -qr "${GITHUB_WORKSPACE}/ipsc-stage-designer-${{ github.ref_name }}-macos.zip" "$(basename "$app_path")"
       - name: Upload ZIP to release
         uses: softprops/action-gh-release@v2
         with:
-          files: build/macos/Build/Products/Release/ipsc-stage-designer-${{ github.ref_name }}-macos.zip
+          files: ipsc-stage-designer-${{ github.ref_name }}-macos.zip
           generate_release_notes: false
