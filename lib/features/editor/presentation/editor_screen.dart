@@ -14,6 +14,7 @@ import '../../../core/models/stage_element.dart';
 import '../../../core/services/stage_pdf_exporter.dart';
 import '../../../core/models/print_camera.dart';
 import '../../stage_library/providers/stages_provider.dart';
+import '../../simulator/presentation/simulator_screen.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
   const EditorScreen({super.key});
@@ -113,17 +114,35 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   void _placeElement(StageElementType type, double x, double y) {
     final size = type.defaultSize;
-    final element = StageElement(
+    var element = StageElement(
       id: _uuid.v4(),
       type: type,
       position: Offset(x, y),
       width: size.width,
       height: size.height,
     );
+    element = element.copyWith(
+      position: _clampToGallery(element, element.position),
+    );
     _updateStage(_stage.copyWith(
       elements: <StageElement>[..._stage.elements, element],
     ));
     setState(() => _selectedElementId = element.id);
+  }
+
+  Offset _clampToGallery(StageElement element, Offset position) {
+    final rot = element.rotation * math.pi / 180;
+    final cosR = math.cos(rot).abs();
+    final sinR = math.sin(rot).abs();
+    final halfX = (cosR * element.width + sinR * element.height) / 2;
+    final halfY = (sinR * element.width + cosR * element.height) / 2;
+    final loX = -_Perspective.stageHalfWidth + halfX;
+    final hiX = _Perspective.stageHalfWidth - halfX;
+    final x = loX <= hiX ? position.dx.clamp(loX, hiX) : (loX + hiX) / 2;
+    final loY = _Perspective.farY + halfY;
+    final hiY = _Perspective.nearY - halfY;
+    final y = loY <= hiY ? position.dy.clamp(loY, hiY) : (loY + hiY) / 2;
+    return Offset(x, y);
   }
 
   void _deleteSelected() {
@@ -301,6 +320,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       return;
     }
     _updateStage(_stage.copyWith(briefing: result));
+  }
+
+  void _openSimulator() {
+    Navigator.of(context).push(SimulatorScreen.route(_stage));
   }
 
   Widget _briefingField(
@@ -872,7 +895,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     );
     _dragRawPos = Offset(newX, newY);
     _updateElement(
-      element.copyWith(position: _snapAttach(element, _dragRawPos)),
+      element.copyWith(
+        position: _clampToGallery(
+          element,
+          _snapAttach(element, _dragRawPos),
+        ),
+      ),
     );
   }
 
@@ -917,7 +945,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     }
     return Offset(
       best.dx.clamp(-_Perspective.stageHalfWidth, _Perspective.stageHalfWidth),
-      best.dy.clamp(0.0, _Perspective.nearY),
+      best.dy.clamp(_Perspective.farY, _Perspective.nearY),
     );
   }
 
@@ -927,12 +955,20 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       final start = _drawStart;
       final current = _drawCurrent;
       if (start != null && current != null) {
-        final dx = current.$1 - start.$1;
-        final dy = current.$2 - start.$2;
+        final startPt = Offset(
+          start.$1.clamp(-_Perspective.stageHalfWidth, _Perspective.stageHalfWidth),
+          start.$2.clamp(_Perspective.farY, _Perspective.nearY),
+        );
+        final currentPt = Offset(
+          current.$1.clamp(-_Perspective.stageHalfWidth, _Perspective.stageHalfWidth),
+          current.$2.clamp(_Perspective.farY, _Perspective.nearY),
+        );
+        final dx = currentPt.dx - startPt.dx;
+        final dy = currentPt.dy - startPt.dy;
         final length = math.sqrt(dx * dx + dy * dy);
         if (length >= 0.5) {
-          final strokeA = Offset(start.$1, start.$2);
-          final strokeB = Offset(current.$1, current.$2);
+          final strokeA = startPt;
+          final strokeB = currentPt;
           final erased = <String>{};
           final remaining = <StageElement>[];
           for (final existing in _stage.elements) {
@@ -970,8 +1006,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             id: _uuid.v4(),
             type: _armedTool!,
             position: Offset(
-              (start.$1 + current.$1) / 2,
-              (start.$2 + current.$2) / 2,
+              (startPt.dx + currentPt.dx) / 2,
+              (startPt.dy + currentPt.dy) / 2,
             ),
             rotation: math.atan2(dy, dx) * 180 / math.pi,
             width: length,
@@ -1042,12 +1078,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     }
     _updateElement(
       element.copyWith(
-        position: Offset(
-          (element.position.dx + (dx ?? 0)).clamp(
-            -_Perspective.stageHalfWidth,
-            _Perspective.stageHalfWidth,
+        position: _clampToGallery(
+          element,
+          Offset(
+            element.position.dx + (dx ?? 0),
+            element.position.dy + (dy ?? 0),
           ),
-          (element.position.dy + (dy ?? 0)).clamp(0.0, _Perspective.nearY),
         ),
       ),
     );
@@ -1354,6 +1390,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             icon: const Icon(Icons.description_outlined),
             tooltip: 'Брифинг упражнения',
             onPressed: _editBriefing,
+          ),
+          IconButton(
+            icon: const Icon(Icons.visibility_outlined),
+            tooltip: 'Симулятор от 1-го лица',
+            onPressed: _openSimulator,
           ),
           IconButton(
             icon: _saving
