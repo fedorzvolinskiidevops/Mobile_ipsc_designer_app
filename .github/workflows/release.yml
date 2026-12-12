@@ -65,6 +65,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Install unzip (needed by flutter-action setup)
+        run: choco install unzip -y
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.50.0
