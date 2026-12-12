@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -33,15 +34,18 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
   final SimulatorEngine _engine = SimulatorEngine();
   final FocusNode _focusNode = FocusNode();
   Offset? _hitFlash;
+  Timer? _moveTimer;
+  final Set<String> _keys = <String>{};
 
   @override
   void initState() {
     super.initState();
-    _engine.resetStates(widget.stage.elements);
+    _engine.spawnFor(widget.stage.elements);
   }
 
   @override
   void dispose() {
+    _moveTimer?.cancel();
     _focusNode.dispose();
     super.dispose();
   }
@@ -58,41 +62,71 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
     setState(() => _hitFlash = point);
   }
 
+  void _ensureTimer() {
+    _moveTimer ??= Timer.periodic(
+      const Duration(milliseconds: 33),
+      (_) => _applyMovement(0.033),
+    );
+  }
+
+  void _applyMovement(double dt) {
+    var f = 0.0;
+    var strafe = 0.0;
+    var turn = 0.0;
+    if (_keys.contains('w')) f += 1;
+    if (_keys.contains('s')) f -= 1;
+    if (_keys.contains('a')) strafe -= 1;
+    if (_keys.contains('d')) strafe += 1;
+    if (_keys.contains('left')) turn -= 1;
+    if (_keys.contains('right')) turn += 1;
+    if (f == 0 && strafe == 0 && turn == 0) {
+      _moveTimer?.cancel();
+      _moveTimer = null;
+      return;
+    }
+    if (f != 0 || strafe != 0) {
+      _engine.move(f, strafe, dt);
+    }
+    if (turn != 0) {
+      _engine.turn(turn, dt);
+    }
+    setState(() {});
+  }
+
   void _resetRun() {
     setState(() {
-      _engine.camera.reset();
-      _engine.resetStates(widget.stage.elements);
+      _engine.spawnFor(widget.stage.elements);
       _hitFlash = null;
+      _keys.clear();
     });
   }
 
+  static final Map<PhysicalKeyboardKey, String> _moveKeys =
+      <PhysicalKeyboardKey, String>{
+    PhysicalKeyboardKey.keyW: 'w',
+    PhysicalKeyboardKey.keyS: 's',
+    PhysicalKeyboardKey.keyA: 'a',
+    PhysicalKeyboardKey.keyD: 'd',
+    PhysicalKeyboardKey.arrowUp: 'w',
+    PhysicalKeyboardKey.arrowDown: 's',
+    PhysicalKeyboardKey.arrowLeft: 'left',
+    PhysicalKeyboardKey.arrowRight: 'right',
+  };
+
   bool _handleKey(KeyEvent event) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+    final code = _moveKeys[event.physicalKey];
+    if (code == null) {
       return false;
     }
-    const dt = 0.16;
-    switch (event.logicalKey) {
-      case LogicalKeyboardKey.keyW:
-      case LogicalKeyboardKey.arrowUp:
-        _engine.move(1, 0, dt);
-      case LogicalKeyboardKey.keyS:
-      case LogicalKeyboardKey.arrowDown:
-        _engine.move(-1, 0, dt);
-      case LogicalKeyboardKey.keyA:
-        _engine.move(0, -1, dt);
-      case LogicalKeyboardKey.keyD:
-        _engine.move(0, 1, dt);
-      case LogicalKeyboardKey.arrowLeft:
-        _engine.turn(-1, dt);
-      case LogicalKeyboardKey.arrowRight:
-        _engine.turn(1, dt);
-      case LogicalKeyboardKey.space:
-      case LogicalKeyboardKey.enter:
-        return false;
-      default:
-        return false;
+    if (event is KeyDownEvent) {
+      _keys.add(code);
+      _ensureTimer();
+    } else if (event is KeyUpEvent) {
+      _keys.remove(code);
+    } else {
+      return true;
     }
-    setState(() {});
+    _applyMovement(event is KeyDownEvent ? 0.016 : 0);
     return true;
   }
 

@@ -50,6 +50,40 @@ void main() {
       expect(engine.camera.x, greaterThan(0));
       expect(engine.camera.y, closeTo(startY, 1e-9));
     });
+
+    test('камера не проходит сквозь визуальный барьер', () {
+      final engine = SimulatorEngine();
+      final barrier = _target(0, 45, type: StageElementType.vbBarrier1);
+      engine.spawnFor([barrier]);
+      expect(engine.camera.x, inInclusiveRange(-5.7, 5.7));
+      expect(engine.camera.y, closeTo(48.5, 0.01));
+      engine.camera.x = 0;
+      engine.camera.y = 47;
+      for (var i = 0; i < 50; i++) {
+        engine.move(1, 0, 0.033);
+      }
+      expect(engine.camera.y, greaterThan(45.35));
+      expect(engine.camera.y, lessThan(46.5));
+      expect(engine.isFreeAt(engine.camera.x, engine.camera.y), isTrue);
+    });
+  });
+
+  group('SimulatorEngine: спавн', () {
+    test('спавн на свободном месте, если START не задан', () {
+      final engine = SimulatorEngine();
+      final barrier = _target(0, 48.5, type: StageElementType.vbBarrier3);
+      engine.spawnFor([barrier]);
+      expect(engine.isFreeAt(engine.camera.x, engine.camera.y), isTrue);
+    });
+
+    test('спавн на метке START, если она есть', () {
+      final engine = SimulatorEngine();
+      final start = _target(-2, 48, type: StageElementType.activatorPad);
+      final barrier = _target(0, 48, type: StageElementType.vbBarrier1);
+      engine.spawnFor([start, barrier]);
+      expect(engine.camera.x, closeTo(-2, 0.01));
+      expect(engine.camera.y, closeTo(48, 0.01));
+    });
   });
 
   group('SimulatorEngine: проекция', () {

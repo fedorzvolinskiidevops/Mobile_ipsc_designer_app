@@ -55,9 +55,13 @@ class SimulatorEngine {
   static const double maxFloorY = 49.6;
   static const double moveSpeed = 3.0;
   static const double turnSpeedDeg = 140;
+  static const double solidHalfDepth = 0.35;
+  static const double collisionMargin = 0.3;
+  static const double spawnMargin = 0.7;
 
   final SimCamera camera;
   final Map<String, TargetState> states = <String, TargetState>{};
+  List<StageElement> _solids = const <StageElement>[];
 
   double get _yawRad => camera.yawDeg * math.pi / 180;
 
@@ -74,6 +78,63 @@ class SimulatorEngine {
         states[element.id] = TargetState();
       }
     }
+    _solids = <StageElement>[
+      for (final element in elements)
+        if (element.type.category == PropCategory.visualBarriers &&
+            element.type.archetype == PropArchetype.billboard)
+          element,
+    ];
+  }
+
+  /// Стартовая позиция камеры: метка START, иначе свободное место у линии огня.
+  void spawnFor(List<StageElement> elements) {
+    resetStates(elements);
+    Offset? spawn;
+    for (final e in elements) {
+      if (e.type == StageElementType.activatorPad) {
+        spawn = e.position;
+        break;
+      }
+    }
+    spawn ??= _findFreeSpot();
+    camera.x = spawn.dx;
+    camera.y = spawn.dy;
+    camera.yawDeg = 0;
+    clampToGallery();
+  }
+
+  Offset _findFreeSpot() {
+    for (var y = 48.5; y >= 40.0; y -= 0.5) {
+      for (final x in const <double>[0, -1.2, 1.2, -2.4, 2.4, -3.6, 3.6]) {
+        if (isFreeAt(x, y)) {
+          return Offset(x, y);
+        }
+      }
+    }
+    return const Offset(0, 48.5);
+  }
+
+  bool isFreeAt(double x, double y) {
+    if (x < minX - 1e-9 || x > maxX + 1e-9) {
+      return false;
+    }
+    if (y < minFloorY - 1e-9 || y > maxFloorY + 1e-9) {
+      return false;
+    }
+    for (final e in _solids) {
+      final rot = e.rotation * math.pi / 180;
+      final cs = math.cos(rot).abs();
+      final sn = math.sin(rot).abs();
+      final hw = cs * e.width / 2 + sn * solidHalfDepth;
+      final hh = sn * e.width / 2 + cs * solidHalfDepth;
+      if (x > e.position.dx - hw - spawnMargin &&
+          x < e.position.dx + hw + spawnMargin &&
+          y > e.position.dy - hh - spawnMargin &&
+          y < e.position.dy + hh + spawnMargin) {
+        return false;
+      }
+    }
+    return true;
   }
 
   bool isDefeated(StageElement element) =>
@@ -94,9 +155,16 @@ class SimulatorEngine {
   void move(double forward, double strafe, double dt) {
     final s = math.sin(_yawRad);
     final c = math.cos(_yawRad);
-    camera.x += (forward * s + strafe * c) * moveSpeed * dt;
-    camera.y += (-forward * c + strafe * s) * moveSpeed * dt;
-    clampToGallery();
+    var nx = camera.x + (forward * s + strafe * c) * moveSpeed * dt;
+    var ny = camera.y + (-forward * c + strafe * s) * moveSpeed * dt;
+    nx = nx.clamp(minX, maxX);
+    ny = ny.clamp(minFloorY, maxFloorY);
+    if (isFreeAt(nx, camera.y)) {
+      camera.x = nx;
+    }
+    if (isFreeAt(camera.x, ny)) {
+      camera.y = ny;
+    }
   }
 
   void turn(double dir, double dt) {
@@ -106,6 +174,10 @@ class SimulatorEngine {
   void clampToGallery() {
     camera.x = camera.x.clamp(minX, maxX);
     camera.y = camera.y.clamp(minFloorY, maxFloorY);
+    if (!isFreeAt(camera.x, camera.y)) {
+      camera.x = _findFreeSpot().dx;
+      camera.y = _findFreeSpot().dy;
+    }
   }
 
   /// Пространство камеры: (X вправо, D вперёд, H вверх относительно глаза).
