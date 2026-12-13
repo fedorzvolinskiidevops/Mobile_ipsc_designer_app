@@ -135,7 +135,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: toolbar, matching: find.byIcon(Icons.keyboard_double_arrow_right)));
     await tester.pumpAndSettle();
-    expect(_canvasElements(tester).single.pitch, 30);
+    expect(_canvasElements(tester).single.rotation, 30);
 
     await tester.tap(find.descendant(of: toolbar, matching: find.byIcon(Icons.keyboard_double_arrow_left)));
     await tester.pumpAndSettle();
@@ -145,11 +145,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: toolbar, matching: find.byIcon(Icons.keyboard_double_arrow_left)));
     await tester.pumpAndSettle();
-    expect(_canvasElements(tester).single.pitch, -10);
+    expect(_canvasElements(tester).single.rotation, 350);
 
     await tester.tap(find.descendant(of: toolbar, matching: find.byIcon(Icons.restart_alt)));
     await tester.pumpAndSettle();
-    expect(_canvasElements(tester).single.pitch, 0);
+    expect(_canvasElements(tester).single.rotation, 0);
 
     await tester.tap(addIcons.first);
     await tester.pumpAndSettle();

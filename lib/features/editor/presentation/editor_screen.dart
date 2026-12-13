@@ -1328,8 +1328,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     if (element == null) {
       return;
     }
-    final next = (element.pitch + side * 10.0).clamp(-90.0, 90.0);
-    _updateElement(element.copyWith(pitch: next));
+    final target = side > 0 ? 90.0 : -90.0;
+    final norm = ((element.rotation + 180) % 360 + 360) % 360 - 180;
+    if (norm == target) {
+      return;
+    }
+    var next = norm + side * 10.0;
+    if ((side > 0 && next > target) || (side < 0 && next < target)) {
+      next = target;
+    }
+    _updateElement(element.copyWith(rotation: (next + 360) % 360));
   }
 
   void _resizeSelected({double? width, double? height}) {
@@ -1838,7 +1846,6 @@ class _Perspective {
   static const double stageHalfWidth = 6;
   static const double farY = 38.75;
   static const double nearY = 50;
-  static const double bermHeight = 2.5;
 
   double get horizonY => size.height * 0.14;
   double get floorNearY => size.height * 0.96;
@@ -2017,8 +2024,6 @@ class GalleryPainter3D extends CustomPainter {
 
   double get _halfWidth => _bounds.halfWidth;
 
-  double get _corridorHalfWidth => math.max(_bounds.halfWidth - 0.9, 1.0);
-
   double get _farY => _bounds.farEdge;
 
   /// Ближняя граница рисуемого пола: в редакторе — фиксированная глубина
@@ -2060,12 +2065,12 @@ class GalleryPainter3D extends CustomPainter {
     );
 
     final isDrone = cameraTilt > 0;
-    // «Дрон»: за дальней кромкой — сплошной песок до верха кадра, без
-    // неба; уровень глаз — прежние небо, валы и трава.
+    // «Дрон»: за дальней кромкой — сплошная трава до верха кадра, без
+    // неба; уровень глаз — прежние небо и трава.
     if (isDrone) {
       canvas.drawRect(
         Rect.fromLTWH(0, 0, size.width, size.height),
-        Paint()..color = const Color(0xFFC7AC7B),
+        Paint()..color = const Color(0xFF52683C),
       );
     } else {
       // небо
@@ -2087,112 +2092,27 @@ class GalleryPainter3D extends CustomPainter {
       );
     }
 
-    final farFloorL = p.floorPoint(-_halfWidth, _farY);
-    final farFloorR = p.floorPoint(_halfWidth, _farY);
-
-    // боковые земляные валы (рисуются первыми, дальний вал их перекроет)
-    final bermSide = Paint()..color = const Color(0xFF7A8A5A);
-    for (final side in <double>[-_halfWidth, _halfWidth]) {
-      final nearFloor = p.floorPoint(side, _nearDrawY);
-      final farFloor = p.floorPoint(side, _farY);
-      final nearTop =
-          p.pointAt(side * 1.13, _nearDrawY, _Perspective.bermHeight);
-      final farTop = p.pointAt(side * 1.13, _farY, _Perspective.bermHeight);
-      final wallPath = Path()
-        ..moveTo(nearFloor.dx, nearFloor.dy)
-        ..lineTo(farFloor.dx, farFloor.dy)
-        ..lineTo(farTop.dx, farTop.dy)
-        ..lineTo(nearTop.dx, nearTop.dy)
-        ..close();
-      canvas.drawPath(wallPath, bermSide);
-    }
-
-    // дальний земляной вал (трава на склоне) — поверх боковых, торцы скрыты
-    final farTopL =
-        p.pointAt(-_halfWidth * 1.13, _farY, _Perspective.bermHeight);
-    final farTopR =
-        p.pointAt(_halfWidth * 1.13, _farY, _Perspective.bermHeight);
-    final farPath = Path()
-      ..moveTo(farFloorL.dx, farFloorL.dy)
-      ..lineTo(farFloorR.dx, farFloorR.dy)
-      ..lineTo(farTopR.dx, farTopR.dy)
-      ..lineTo(farTopL.dx, farTopL.dy)
-      ..close();
-    canvas.drawPath(farPath, Paint()..color = const Color(0xFF6E7E4E));
-
-    // текстура травы на валах: короткие штрихи по склонам
-    final bermStroke = Paint()
-      ..color = const Color(0xFF5E6E44)
-      ..strokeWidth = 1.4
-      ..strokeCap = StrokeCap.round;
-    final bermSeed = math.Random(7);
-    for (final side in <double>[-_halfWidth, _halfWidth]) {
-      for (var i = 0; i < 70; i++) {
-        final by = _farY + bermSeed.nextDouble() * (_nearDrawY - _farY);
-        final bz =
-            0.05 + bermSeed.nextDouble() * (_Perspective.bermHeight - 0.15);
-        final a = p.pointAt(side * 1.02, by, bz);
-        final b = p.pointAt(side * 1.02, by, bz + 0.16);
-        canvas.drawLine(a, b, bermStroke);
-      }
-    }
-    for (var i = 0; i < 90; i++) {
-      final bx = (bermSeed.nextDouble() * 2 - 1) * _halfWidth * 1.1;
-      final bz = 0.05 + bermSeed.nextDouble() * (_Perspective.bermHeight - 0.15);
-      final a = p.pointAt(bx, _farY, bz);
-      final b = p.pointAt(bx, _farY, bz + 0.16);
-      canvas.drawLine(a, b, bermStroke);
-    }
-
-    if (!isDrone) {
-      final strip = Paint()..color = const Color(0xFF8A7B5E);
-      for (final pair in <List<double>>[
-        [-_halfWidth, -_corridorHalfWidth],
-        [_corridorHalfWidth, _halfWidth],
-      ]) {
-        final path = Path()
-          ..moveTo(
-            p.floorPoint(pair[0], _nearDrawY).dx,
-            p.floorPoint(pair[0], _nearDrawY).dy,
-          )
-          ..lineTo(
-            p.floorPoint(pair[1], _nearDrawY).dx,
-            p.floorPoint(pair[1], _nearDrawY).dy,
-          )
-          ..lineTo(
-            p.floorPoint(pair[1], _farY).dx,
-            p.floorPoint(pair[1], _farY).dy,
-          )
-          ..lineTo(
-            p.floorPoint(pair[0], _farY).dx,
-            p.floorPoint(pair[0], _farY).dy,
-          )
-          ..close();
-        canvas.drawPath(path, strip);
-      }
-    }
-
     final floorPath = Path()
       ..moveTo(
-        p.floorPoint(-_corridorHalfWidth, _nearDrawY).dx,
-        p.floorPoint(-_corridorHalfWidth, _nearDrawY).dy,
+        p.floorPoint(-_halfWidth, _nearDrawY).dx,
+        p.floorPoint(-_halfWidth, _nearDrawY).dy,
       )
       ..lineTo(
-        p.floorPoint(_corridorHalfWidth, _nearDrawY).dx,
-        p.floorPoint(_corridorHalfWidth, _nearDrawY).dy,
+        p.floorPoint(_halfWidth, _nearDrawY).dx,
+        p.floorPoint(_halfWidth, _nearDrawY).dy,
       )
       ..lineTo(
-        p.floorPoint(_corridorHalfWidth, _farY).dx,
-        p.floorPoint(_corridorHalfWidth, _farY).dy,
+        p.floorPoint(_halfWidth, _farY).dx,
+        p.floorPoint(_halfWidth, _farY).dy,
       )
       ..lineTo(
-        p.floorPoint(-_corridorHalfWidth, _farY).dx,
-        p.floorPoint(-_corridorHalfWidth, _farY).dy,
+        p.floorPoint(-_halfWidth, _farY).dx,
+        p.floorPoint(-_halfWidth, _farY).dy,
       )
       ..close();
     canvas.drawPath(floorPath, Paint()..color = const Color(0xFFA5A19A));
-    final floorNear = p.floorPoint(-_corridorHalfWidth, _nearDrawY);
-    final floorFar = p.floorPoint(-_corridorHalfWidth, _farY);
+    final floorNear = p.floorPoint(-_halfWidth, _nearDrawY);
+    final floorFar = p.floorPoint(-_halfWidth, _farY);
     final grass = Paint()
       ..shader = ui.Gradient.linear(
         floorNear,
@@ -2208,7 +2128,7 @@ class GalleryPainter3D extends CustomPainter {
       ..strokeCap = StrokeCap.round;
     final seed = math.Random(11);
     for (var i = 0; i < 340; i++) {
-      final gx = (seed.nextDouble() * 2 - 1) * _corridorHalfWidth;
+      final gx = (seed.nextDouble() * 2 - 1) * _halfWidth;
       final gy = _farY + seed.nextDouble() * (_nearDrawY - _farY);
       final gl = 0.25 + seed.nextDouble() * 0.35;
       final a = p.floorPoint(gx, gy);
@@ -2230,15 +2150,15 @@ class GalleryPainter3D extends CustomPainter {
     }
     for (double y = gridStart; y <= _nearDrawY; y += gridStep) {
       canvas.drawLine(
-        p.floorPoint(-_corridorHalfWidth, y),
-        p.floorPoint(_corridorHalfWidth, y),
+        p.floorPoint(-_halfWidth, y),
+        p.floorPoint(_halfWidth, y),
         gridLine,
       );
     }
 
     // линия огня: белая полоса с жёлтой окантовкой на ближнем крае
-    final fl = p.floorPoint(-_corridorHalfWidth, _nearDrawY);
-    final fr = p.floorPoint(_corridorHalfWidth, _nearDrawY);
+    final fl = p.floorPoint(-_halfWidth, _nearDrawY);
+    final fr = p.floorPoint(_halfWidth, _nearDrawY);
     final fireLinePaint = Paint()
       ..color = Colors.white.withValues(alpha: 0.85)
       ..strokeWidth = 5
@@ -2466,15 +2386,7 @@ class GalleryPainter3D extends CustomPainter {
         _drawVbPallet3D(canvas, rect, p, element, isSelected);
         break;
       case StageElementType.doorWindowSmall:
-        _drawDarkPanelRect(
-          canvas,
-          rect,
-          0.24,
-          0.13,
-          0.38,
-          0.31,
-          bodyAlpha: 0.35,
-        );
+        _drawDoorWindow3D(canvas, rect, p, element, isSelected);
         break;
       case StageElementType.swingPlatform:
         _drawSwingPlatform3D(canvas, rect, p, element, isSelected);
@@ -2529,6 +2441,7 @@ class GalleryPainter3D extends CustomPainter {
       case StageElementType.vbBarrier2:
       case StageElementType.vbBarrier3:
       case StageElementType.vbPallet:
+      case StageElementType.doorWindowSmall:
         return true;
       default:
         return false;
@@ -2652,7 +2565,7 @@ class GalleryPainter3D extends CustomPainter {
       x,
       y,
       legHalf: legHalf,
-      topZ: cardBotZ,
+      topZ: cardBotZ + h * 0.12,
       barZ: barZ,
     );
 
@@ -3081,45 +2994,151 @@ class GalleryPainter3D extends CustomPainter {
     );
   }
 
-  void _drawDarkPanelRect(
+  /// Декорация «стена с окном»: объёмная чёрная полупрозрачная стена,
+  /// проём окна оставлен прозрачным — сквозь него виден стейдж.
+  void _drawDoorWindow3D(
     Canvas canvas,
     Rect rect,
-    double panelW,
-    double panelH,
-    double offsetX,
-    double offsetY, {
-    double bodyAlpha = 1.0,
-  }) {
-    final panel = Rect.fromLTWH(
-      rect.left + rect.width * offsetX,
-      rect.top + rect.height * offsetY,
-      rect.width * panelW,
-      rect.height * panelH,
+    _Perspective p,
+    StageElement element,
+    bool isSelected,
+  ) {
+    final x = element.position.dx;
+    final y = element.position.dy;
+    final halfW = element.width / 2;
+    final depth = math.max(element.width * 0.03, 0.075);
+    final h = element.height;
+
+    final rot = element.rotation * math.pi / 180;
+    final cosR = math.cos(rot);
+    final sinR = math.sin(rot);
+
+    Offset world(double lx, double ly, double z) => p.pointAt(
+          x + (lx * cosR - ly * sinR),
+          y + (lx * sinR + ly * cosR),
+          z,
+        );
+
+    // Проём окна — те же пропорции, что в плоской отрисовке: по ширине
+    // 38–62%, по высоте 56–69% от пола (31–44% от верха стены).
+    final winLx = -element.width * 0.12;
+    final winRx = element.width * 0.12;
+    final winZb = h * 0.56;
+    final winZt = h * 0.69;
+
+    final frame = Paint()
+      ..color = const Color(0xFF2B2F34)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.035 * p.widthScale(y), 1.1);
+
+    final camX = p.camX;
+    final camY = p.cameraY ?? p.depth;
+
+    (double, double) rotNormal(double nx, double ny) =>
+        (nx * cosR - ny * sinR, nx * sinR + ny * cosR);
+
+    bool facesCamera((double, double) n, double lx, double ly) {
+      final cx = x + (lx * cosR - ly * sinR);
+      final cy = y + (lx * sinR + ly * cosR);
+      return n.$1 * (camX - cx) + n.$2 * (camY - cy) > 0;
+    }
+
+    Path quad(Offset a, Offset b, Offset c, Offset d) => Path()
+      ..moveTo(a.dx, a.dy)
+      ..lineTo(b.dx, b.dy)
+      ..lineTo(c.dx, c.dy)
+      ..lineTo(d.dx, d.dy)
+      ..close();
+
+    Color shade(double k) => Color.fromARGB(
+          150,
+          (0x14 * k).round(),
+          (0x16 * k).round(),
+          (0x1A * k).round(),
+        );
+
+    void drawWallFace({
+      required double wl,
+      required double wr,
+      required double zb,
+      required double zt,
+      required Offset Function(double lx, double z) at,
+    }) {
+      // Стена собирается из четырёх панелей в локальных координатах:
+      // левый простенок, правый простенок, подоконная и надоконная части.
+      void panel(double l0, double l1, double z0, double z1, double k) {
+        final path = quad(at(l0, z0), at(l1, z0), at(l1, z1), at(l0, z1));
+        canvas.drawPath(path, Paint()..color = shade(k));
+        canvas.drawPath(path, frame);
+      }
+
+      panel(-halfW, wl, 0, h, 0.74);
+      panel(wr, halfW, 0, h, 0.80);
+      panel(wl, wr, 0, zb, 0.68);
+      panel(wl, wr, zt, h, 0.97);
+    }
+
+    // Вертикальные грани: перед/зад с проёмом, торцы глухие.
+    final walls = <((double, double), (double, double), bool, double)>[
+      (rotNormal(0, 1), (0, depth), true, 0.97),
+      (rotNormal(0, -1), (0, -depth), true, 0.68),
+      (rotNormal(1, 0), (halfW, 0), false, 0.80),
+      (rotNormal(-1, 0), (-halfW, 0), false, 0.74),
+    ];
+
+    for (final wall in walls) {
+      if (!facesCamera(wall.$1, wall.$2.$1, wall.$2.$2)) {
+        continue;
+      }
+      if (wall.$3) {
+        final front = wall.$1.$2 > 0;
+        final ly = front ? depth : -depth;
+        Offset at(double lx, double z) => world(lx, ly, z);
+        drawWallFace(
+          wl: front ? winLx : -winRx,
+          wr: front ? winRx : -winLx,
+          zb: winZb,
+          zt: winZt,
+          at: at,
+        );
+      } else {
+        final lx = wall.$2.$1;
+        Offset at(double t, double z) => world(lx, t, z);
+        final path = quad(
+          at(-depth, 0),
+          at(depth, 0),
+          at(depth, h),
+          at(-depth, h),
+        );
+        canvas.drawPath(path, Paint()..color = shade(wall.$4));
+        canvas.drawPath(path, frame);
+      }
+    }
+
+    // Верхняя крышка видна всегда: камера выше препятствий.
+    final top = quad(
+      world(-halfW, depth, h),
+      world(halfW, depth, h),
+      world(halfW, -depth, h),
+      world(-halfW, -depth, h),
     );
-    canvas.drawRect(
-      rect,
-      Paint()..color = const Color(0xFF252B36).withValues(alpha: bodyAlpha),
-    );
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..color = const Color(0xFF4A5568)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
-    );
-    canvas.drawRect(
-      panel,
-      Paint()
-        ..color = const Color(0xFFD6DCE5)
-        .withValues(alpha: bodyAlpha < 1 ? 0.75 : 0.85),
-    );
-    canvas.drawRect(
-      panel,
-      Paint()
-        ..color = _cardOutline
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
+    canvas.drawPath(top, Paint()..color = shade(1.0));
+    canvas.drawPath(top, frame);
+
+    if (isSelected) {
+      canvas.drawRect(
+        rect.inflate(2),
+        Paint()
+          ..color = Colors.yellow
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+      _drawLabel(
+        canvas,
+        element.type.label,
+        Offset(rect.center.dx, rect.top - 14),
+      );
+    }
   }
 
   void _drawSwingPlatform3D(
@@ -3246,6 +3265,7 @@ class GalleryPainter3D extends CustomPainter {
     final legHalf = halfW * 0.86;
     final cardsTop = element.height * 0.12;
     final cardsBot = element.height * 0.98;
+    final plateH = (cardsBot - cardsTop) / count;
 
     _ipscWoodLegs3D(
       canvas,
@@ -3253,10 +3273,9 @@ class GalleryPainter3D extends CustomPainter {
       x,
       y,
       legHalf: legHalf,
-      topZ: cardsTop,
+      topZ: cardsTop + plateH * 0.40,
       barZ: element.height * 0.05,
     );
-    final plateH = (cardsBot - cardsTop) / count;
     final half = halfW * 0.92;
     final left = p.pointAt(x - half, y, 0).dx;
     final right = p.pointAt(x + half, y, 0).dx;
@@ -3443,7 +3462,7 @@ class GalleryPainter3D extends CustomPainter {
     final x = element.position.dx;
     final y = element.position.dy;
     final halfW = element.width / 2;
-    final depth = math.max(element.width * 0.06, 0.15);
+    final depth = math.max(element.width * 0.03, 0.075);
     final h = element.height;
 
     final rot = element.rotation * math.pi / 180;
@@ -3492,10 +3511,10 @@ class GalleryPainter3D extends CustomPainter {
       ..close();
 
     Color shade(double k) => Color.fromARGB(
-          255,
-          (0xD6 * k).round(),
-          (0xDC * k).round(),
-          (0xE5 * k).round(),
+          150,
+          (0x14 * k).round(),
+          (0x16 * k).round(),
+          (0x1A * k).round(),
         );
 
     // (нормаль, локальный центр, затенение, путь) вертикальных граней.
@@ -3526,7 +3545,7 @@ class GalleryPainter3D extends CustomPainter {
       ),
     ];
 
-    // Непрозрачные грани с отсечением невидимых: при повороте «вперёд»
+    // Полупрозрачные грани с отсечением невидимых: при повороте «вперёд»
     // видна длинная боковая грань, а не стеклянный силуэт.
     for (final wall in walls) {
       if (!facesCamera(wall.$1, wall.$2.$1, wall.$2.$2)) {
@@ -3586,7 +3605,7 @@ class GalleryPainter3D extends CustomPainter {
     final y = element.position.dy;
     final halfW = element.width / 2;
     final h = element.height;
-    final depth = element.width * 0.10;
+    final depth = element.width * 0.05;
     final outline = Paint()
       ..color = const Color(0xFF141414)
       ..style = PaintingStyle.stroke

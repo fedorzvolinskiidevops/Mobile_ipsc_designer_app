@@ -22,7 +22,6 @@ class PrintCamera {
   static const double stageHalfWidth = 6;
   static const double farY = 38.75;
   static const double nearY = 50;
-  static const double bermHeight = 2.5;
   static const double defaultWidth = 2000;
   static const double defaultHeight = 1250;
   static const double margin = 24;
@@ -115,7 +114,7 @@ class PrintCamera {
   }
 
   /// Поза печатной камеры-«дрона» в левом переднем углу: камера отступает
-  /// за ближнюю кромку на [standoff] и влево за боковой вал, рысканье
+  /// за ближнюю кромку на [standoff] и влево за боковую кромку, рысканье
   /// наводит её по диагонали на центр галереи. Наклон вниз ~30°.
   static ({double standoff, double tiltDeg, double camX, double yawDeg})
       printTilt({
@@ -124,8 +123,8 @@ class PrintCamera {
     double width = defaultWidth,
     double height = defaultHeight,
   }) {
-    final standoff = math.max(3.0, (bounds.nearEdge - bounds.farEdge) * 0.5);
-    final out = standoff * 0.6;
+    final standoff = math.max(1.5, (bounds.nearEdge - bounds.farEdge) * 0.28);
+    final out = standoff * 0.45;
     final camX = -(bounds.halfWidth + out);
     final camY = bounds.nearEdge + standoff;
     final centerY = (bounds.farEdge + bounds.nearEdge) / 2;

@@ -75,6 +75,14 @@ void main() {
         height: 0.90,
       ),
       const StageElement(
+        id: 'doorwin',
+        type: StageElementType.doorWindowSmall,
+        position: Offset(2.5, 46.2),
+        width: 1.0,
+        height: 1.6,
+        rotation: 60,
+      ),
+      const StageElement(
         id: 't1',
         type: StageElementType.ipscStandart,
         position: Offset(-3.6, 46.8),
