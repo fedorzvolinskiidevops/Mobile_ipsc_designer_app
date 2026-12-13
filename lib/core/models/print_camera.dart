@@ -3,14 +3,20 @@ import 'dart:math' as math;
 import 'prop_catalog.dart';
 import 'stage_element.dart';
 
-/// Печатная камера «от 1-го лица» для экспорта: подбирает глубину фокуса
-/// так, чтобы все элементы стейджа — включая стартовые позиции у линии
-/// огня по краям — полностью попадали в кадр. Перспектива остаётся честной:
-/// расширяется угол обзора, без 2D-масштабирования картинки.
+/// Печатная камера для экспорта: поднята выше уровня глаз (5 м против 1.7 м
+/// в редакторе), чтобы декорации читались сверху, как в брифингах Атлима.
+/// Подбирает глубину фокуса так, чтобы все элементы стейджа — включая
+/// стартовые позиции у линии огня по краям — полностью попадали в кадр.
+/// Перспектива остаётся честной: расширяется угол обзора, без 2D-масштаба.
 class PrintCamera {
   PrintCamera._();
 
-  static const double camHeight = 1.7;
+  /// Эталонная высота глаз: калибровка фокусного расстояния и дефолтная
+  /// высота обычных элементов. Редакторский ракурс использует только её.
+  static const double referenceCamHeight = 1.7;
+
+  /// Высота печатной камеры над полом.
+  static const double camHeight = 5.0;
   static const double defaultCamDepth = 52;
   static const double stageHalfWidth = 6;
   static const double farY = 38.75;
@@ -38,7 +44,7 @@ class PrintCamera {
     if (type.archetype == PropArchetype.billboard) {
       return math.max(type.height, 0.6);
     }
-    return camHeight;
+    return referenceCamHeight;
   }
 
   static double _topOf(StageElement element) =>

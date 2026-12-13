@@ -123,6 +123,7 @@ void main() {
         cameraScale: 1.0,
         cameraOffset: ui.Offset.zero,
         cameraDepth: depth,
+        cameraHeight: PrintCamera.camHeight,
       ).paint(canvas, ui.Size(w.toDouble(), h.toDouble()));
       final picture = recorder.endRecording();
       final image = await picture.toImage(w, h);

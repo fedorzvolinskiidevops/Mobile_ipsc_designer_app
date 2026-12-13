@@ -526,6 +526,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       cameraScale: 1.0,
       cameraOffset: Offset.zero,
       cameraDepth: depth,
+      cameraHeight: PrintCamera.camHeight,
     ).paint(canvas, Size(width.toDouble(), height.toDouble()));
     final picture = recorder.endRecording();
     final image = await picture.toImage(width, height);
@@ -982,7 +983,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     final dy = newBaseY - p.horizonY;
     double newY = _dragRawPos.dy;
     if (dy > 1) {
-      final newD = p.kv * _Perspective.camHeight / dy;
+      final newD = p.kv * p.camHeight / dy;
       newY = (_Perspective.camDepth - newD).clamp(0.0, _Perspective.nearY);
     }
     final newX = (_dragRawPos.dx + deltaU.dx * dRaw / p.kx).clamp(
@@ -1665,6 +1666,7 @@ class _Perspective {
     this.scale = 1.0,
     this.offset = Offset.zero,
     this.depth = camDepth,
+    this.camHeight = referenceCamHeight,
   });
 
   final Size size;
@@ -1675,7 +1677,12 @@ class _Perspective {
   /// её назад, чтобы ближние боковые элементы попали в кадр PDF.
   final double depth;
 
-  static const double camHeight = 1.7;
+  /// Высота камеры над полом. Печатный ракурс поднимает её выше уровня
+  /// глаз, чтобы барьеры читались «сверху», как в брифингах Атлима.
+  final double camHeight;
+
+  /// Высота глаз, на которую откалибровано фокусное расстояние kv.
+  static const double referenceCamHeight = 1.7;
   static const double camDepth = 52;
   static const double stageHalfWidth = 6;
   static const double corridorHalfWidth = 5.1;
@@ -1685,6 +1692,9 @@ class _Perspective {
 
   double get horizonY => size.height * 0.14;
   double get floorNearY => size.height * 0.96;
+  /// Фокусное расстояние: горизонт пола (z=0) на расстоянии 2 м перед
+  /// фокусом занимает полосу до floorNearY. kv·camHeight инвариантно к
+  /// высоте камеры, поэтому подъём камеры меняет только ракурс верхов.
   double get kv => (floorNearY - horizonY) * 2 / camHeight;
   double get kx => kv;
 
@@ -1724,7 +1734,8 @@ class _Perspective {
   double widthPx(double meters, double d) => kx * meters / d * scale;
 
   /// Экранная позиция точки, стоящей на полу в (x, y) на высоте z метров.
-  /// Честная перспектива камеры на высоте camHeight: масштаб сужается с ростом z.
+  /// Честная перспектива камеры на высоте camHeight: с ростом z точка
+  /// поднимается к горизонту и сходится в него при z = camHeight.
   Offset pointAt(double x, double y, double z) {
     final d = dOf(y);
     final px = size.width / 2 + kx * x / d;
@@ -1769,6 +1780,7 @@ class GalleryPainter3D extends CustomPainter {
     required this.cameraScale,
     required this.cameraOffset,
     this.cameraDepth = _Perspective.camDepth,
+    this.cameraHeight = _Perspective.referenceCamHeight,
     this.previewStart,
     this.previewEnd,
   });
@@ -1780,6 +1792,9 @@ class GalleryPainter3D extends CustomPainter {
 
   /// Глубина фокуса для печати: больше стандартной — шире угол обзора.
   final double cameraDepth;
+
+  /// Высота камеры для печати: выше уровня глаз — барьеры видны сверху.
+  final double cameraHeight;
   final (double, double)? previewStart;
   final (double, double)? previewEnd;
 
@@ -1795,6 +1810,7 @@ class GalleryPainter3D extends CustomPainter {
       scale: cameraScale,
       offset: cameraOffset,
       depth: cameraDepth,
+      camHeight: cameraHeight,
     );
 
     // небо

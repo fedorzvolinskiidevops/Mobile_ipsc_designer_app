@@ -175,8 +175,7 @@ void main() {
     );
   });
 
-  test('buildDocument stays single page with MAS block and match footer',
-      () async {
+  test('buildDocument stays single page with match footer', () async {
     final font = await StagePdfExporter.loadTitleFont();
     final stage = Stage(
       id: 's1',
@@ -201,7 +200,7 @@ void main() {
     expect(StagePdfExporter.briefingTitle(stage), 'Упражнение 1 «C4»');
     final ascii = String.fromCharCodes(bytes);
     expect(ascii.contains('/Count 1'), isTrue,
-        reason: 'MAS block and footer must stay on the single briefing page');
+        reason: 'Footer must stay on the single briefing page');
     expect(ascii.contains('/Count 2'), isFalse);
   });
 

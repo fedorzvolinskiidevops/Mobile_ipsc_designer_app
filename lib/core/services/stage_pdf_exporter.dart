@@ -78,7 +78,7 @@ class StagePdfExporter {
   }
 
   /// Одна страница A4 в стиле брифингов Атлима: заголовок с кодом
-  /// упражнения, картинка галереи, таблица брифинга, MAS-блок и подпись
+  /// упражнения, картинка галереи, таблица брифинга и подпись
   /// «Применяется ускоренный подсчет очков» над нижним колонтитулом.
   @visibleForTesting
   static pw.Document buildDocument(
@@ -125,34 +125,6 @@ class StagePdfExporter {
             pw.SizedBox(height: 16),
             for (final (index, label) in briefingLabels.indexed)
               _briefingRow('${index + 1}. $label', _briefingValues(stage)[index], font),
-            if (briefing.hasMasBlock) ...<pw.Widget>[
-              pw.SizedBox(height: 14),
-              pw.Text(
-                'Для карабина с ручным перезаряжением',
-                style: pw.TextStyle(
-                  font: font,
-                  fontSize: 12,
-                  fontWeight: pw.FontWeight.bold,
-                ),
-              ),
-              pw.SizedBox(height: 4),
-              _briefingRow(
-                'Минимум выстрелов',
-                briefing.masMinShots,
-                font,
-              ),
-              _briefingRow('Максимум очков', briefing.masMaxPoints, font),
-              _briefingRow(
-                'Зачетных попаданий',
-                briefing.masScoringHits,
-                font,
-              ),
-              _briefingRow(
-                'Максимум очков (MAS)',
-                briefing.masMaxPointsMas,
-                font,
-              ),
-            ],
             pw.Spacer(),
             if (briefing.rapidScoring) ...<pw.Widget>[
               pw.Container(
