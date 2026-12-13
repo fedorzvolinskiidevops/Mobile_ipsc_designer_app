@@ -14,7 +14,6 @@ import '../../../core/models/stage_element.dart';
 import '../../../core/services/stage_pdf_exporter.dart';
 import '../../../core/models/print_camera.dart';
 import '../../stage_library/providers/stages_provider.dart';
-import '../../simulator/presentation/simulator_screen.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
   const EditorScreen({super.key});
@@ -320,10 +319,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       return;
     }
     _updateStage(_stage.copyWith(briefing: result));
-  }
-
-  void _openSimulator() {
-    Navigator.of(context).push(SimulatorScreen.route(_stage));
   }
 
   Widget _briefingField(
@@ -1390,11 +1385,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             icon: const Icon(Icons.description_outlined),
             tooltip: 'Брифинг упражнения',
             onPressed: _editBriefing,
-          ),
-          IconButton(
-            icon: const Icon(Icons.visibility_outlined),
-            tooltip: 'Симулятор от 1-го лица',
-            onPressed: _openSimulator,
           ),
           IconButton(
             icon: _saving
