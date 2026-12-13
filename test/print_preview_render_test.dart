@@ -78,17 +78,33 @@ void main() {
       ),
     ];
     const briefing = StageBriefing(
-      exerciseKind: 'Стандарт',
+      exerciseCode: 'C4',
+      exerciseKind: 'Короткое',
       minShots: '16',
       maxPoints: '48',
+      scoringHits: '13',
+      targets: 'IPSC Standart 4, IPSC Mini 2, Поппер 3',
+      weaponPosition: 'Оружие разряжено',
+      startPosition: 'Стоя, руки опущены',
       procedure:
           'По сигналу поразить мишени в любом порядке, финальный выстрел — поппер',
+      startSignal: 'Звуковой сигнал',
+      safetyAngle: '180°',
+      masMinShots: '10',
+      masMaxPoints: '50',
+      masScoringHits: '5',
+      masMaxPointsMas: '45',
     );
     final stage = Stage(
       id: 'demo',
-      title: 'Демо-стейдж v1.3.2',
+      title: 'Демо-стейдж v1.4.4',
       elements: elements,
       briefing: briefing,
+      matchInfo: const MatchInfo(
+        title: 'Финал Кубка России',
+        dates: '11 — 16 Ноября 2026',
+        city: 'г. Санкт-Петербург',
+      ),
     );
 
     await tester.runAsync(() async {
@@ -115,9 +131,12 @@ void main() {
       final font = await StagePdfExporter.loadTitleFont();
       final doc = StagePdfExporter.buildDocument(stage, png, font);
       final bytes = await doc.save();
-      final out = File('/tmp/ipsc-pdf-preview/stage-demo-v132.pdf');
+      final out = File('/tmp/ipsc-pdf-preview/stage-demo-v144.pdf');
       await out.create(recursive: true);
       await out.writeAsBytes(bytes);
+      final outWin =
+          File('/mnt/c/Users/ThinkPro/AppData/Local/Temp/rufp/preview_stage.pdf');
+      await outWin.writeAsBytes(bytes);
       expect(bytes.length, greaterThan(50000));
     });
   });

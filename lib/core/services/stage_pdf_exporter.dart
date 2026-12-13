@@ -154,17 +154,19 @@ class StagePdfExporter {
               ),
             ],
             pw.Spacer(),
-            pw.Container(
-              height: 1,
-              color: PdfColors.grey400,
-            ),
-            pw.SizedBox(height: 6),
-            pw.Text(
-              'Применяется ускоренный подсчет очков',
-              textAlign: pw.TextAlign.center,
-              style: pw.TextStyle(font: font, fontSize: 10),
-            ),
-            pw.SizedBox(height: 10),
+            if (briefing.rapidScoring) ...<pw.Widget>[
+              pw.Container(
+                height: 1,
+                color: PdfColors.grey400,
+              ),
+              pw.SizedBox(height: 6),
+              pw.Text(
+                'Применяется ускоренный подсчет очков',
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(font: font, fontSize: 10),
+              ),
+              pw.SizedBox(height: 10),
+            ],
             _matchFooter(stage.matchInfo, font),
           ],
         ),
