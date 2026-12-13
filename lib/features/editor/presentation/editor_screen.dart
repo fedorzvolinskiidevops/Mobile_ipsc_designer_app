@@ -2022,7 +2022,10 @@ class GalleryPainter3D extends CustomPainter {
     final h = math.max(baseBottom.dy - baseTop.dy, 8.0);
     final rect = Rect.fromLTWH(base.dx - w / 2, baseBottom.dy - h, w, h);
 
-    final rotated = element.rotation != 0 || element.pitch != 0;
+    final worldRotated =
+        element.rotation != 0 && _usesWorldRotation(spec);
+    final rotated =
+        !worldRotated && (element.rotation != 0 || element.pitch != 0);
     if (rotated) {
       canvas.save();
       canvas.translate(rect.center.dx, rect.center.dy);
@@ -2156,6 +2159,22 @@ class GalleryPainter3D extends CustomPainter {
           ..strokeWidth = 2,
       );
       _drawLabel(canvas, spec.label, Offset(rect.center.dx, rect.top - 14));
+    }
+  }
+
+  /// Типы, которые рисуются объёмом по мировой геометрии: поворот задан
+  /// координатами граней, а не экранным canvas.rotate.
+  bool _usesWorldRotation(StageElementType type) {
+    switch (type) {
+      case StageElementType.vbBarrier05:
+      case StageElementType.vbBarrierSq05:
+      case StageElementType.vbBarrier1:
+      case StageElementType.vbBarrier2:
+      case StageElementType.vbBarrier3:
+      case StageElementType.vbPallet:
+        return true;
+      default:
+        return false;
     }
   }
 
@@ -3068,37 +3087,103 @@ class GalleryPainter3D extends CustomPainter {
     final y = element.position.dy;
     final halfW = element.width / 2;
     final depth = element.width * 0.06;
+    final h = element.height;
 
-    final box = p.box3D(x, y, halfW, depth, element.height);
+    final rot = element.rotation * math.pi / 180;
+    final cosR = math.cos(rot);
+    final sinR = math.sin(rot);
+
+    Offset world(double lx, double ly, double z) => p.pointAt(
+          x + (lx * cosR - ly * sinR),
+          y + (lx * sinR + ly * cosR),
+          z,
+        );
+
+    // Углы основания: перед-лево, перед-право, зад-лево, зад-право.
+    final bFl = world(-halfW, depth, 0);
+    final bFr = world(halfW, depth, 0);
+    final bBl = world(-halfW, -depth, 0);
+    final bBr = world(halfW, -depth, 0);
+    final tFl = world(-halfW, depth, h);
+    final tFr = world(halfW, depth, h);
+    final tBl = world(-halfW, -depth, h);
+    final tBr = world(halfW, -depth, h);
+
     final frame = Paint()
       ..color = const Color(0xFFD6DCE5).withValues(alpha: 0.30)
       ..style = PaintingStyle.stroke
       ..strokeWidth = math.max(0.05 * p.widthScale(y), 1.6);
     final glass = Paint()..color = const Color(0xFFD6DCE5).withValues(alpha: 0.14);
 
-    final front = Path()
-      ..moveTo(box[0].dx, box[0].dy)
-      ..lineTo(box[1].dx, box[1].dy)
-      ..lineTo(box[5].dx, box[5].dy)
-      ..lineTo(box[4].dx, box[4].dy)
+    // Грани с центроидной глубиной: дальше — рисуем раньше.
+    final faces = <(double, Path)>[
+      (
+        p.dOf(y + depth),
+        Path()
+          ..moveTo(bFl.dx, bFl.dy)
+          ..lineTo(bFr.dx, bFr.dy)
+          ..lineTo(tFr.dx, tFr.dy)
+          ..lineTo(tFl.dx, tFl.dy)
+          ..close(),
+      ),
+      (
+        p.dOf(y - depth),
+        Path()
+          ..moveTo(bBl.dx, bBl.dy)
+          ..lineTo(bBr.dx, bBr.dy)
+          ..lineTo(tBr.dx, tBr.dy)
+          ..lineTo(tBl.dx, tBl.dy)
+          ..close(),
+      ),
+      (
+        p.dOf(x + halfW * cosR.abs() + depth * sinR.abs()),
+        Path()
+          ..moveTo(bFr.dx, bFr.dy)
+          ..lineTo(bBr.dx, bBr.dy)
+          ..lineTo(tBr.dx, tBr.dy)
+          ..lineTo(tFr.dx, tFr.dy)
+          ..close(),
+      ),
+      (
+        p.dOf(x - halfW * cosR.abs() - depth * sinR.abs()),
+        Path()
+          ..moveTo(bFl.dx, bFl.dy)
+          ..lineTo(bBl.dx, bBl.dy)
+          ..lineTo(tBl.dx, tBl.dy)
+          ..lineTo(tFl.dx, tFl.dy)
+          ..close(),
+      ),
+      (
+        p.dOf(y),
+        Path()
+          ..moveTo(tFl.dx, tFl.dy)
+          ..lineTo(tFr.dx, tFr.dy)
+          ..lineTo(tBr.dx, tBr.dy)
+          ..lineTo(tBl.dx, tBl.dy)
+          ..close(),
+      ),
+    ];
+    faces.sort((a, b) => b.$1.compareTo(a.$1));
+    for (final face in faces) {
+      canvas.drawPath(face.$2, glass);
+      canvas.drawPath(face.$2, frame);
+    }
+
+    // След на полу.
+    final foot = Path()
+      ..moveTo(bFl.dx, bFl.dy)
+      ..lineTo(bFr.dx, bFr.dy)
+      ..lineTo(bBr.dx, bBr.dy)
+      ..lineTo(bBl.dx, bBl.dy)
       ..close();
-    canvas.drawPath(front, glass);
-    canvas.drawPath(front, frame);
-    final back = Path()
-      ..moveTo(box[2].dx, box[2].dy)
-      ..lineTo(box[3].dx, box[3].dy)
-      ..lineTo(box[7].dx, box[7].dy)
-      ..lineTo(box[6].dx, box[6].dy)
-      ..close();
-    canvas.drawPath(back, frame);
-    canvas.drawLine(box[0], box[4], frame);
-    canvas.drawLine(box[1], box[5], frame);
-    canvas.drawLine(box[2], box[6], frame);
-    canvas.drawLine(box[3], box[7], frame);
-    canvas.drawLine(box[4], box[5], frame);
-    canvas.drawLine(box[6], box[7], frame);
-    canvas.drawLine(box[0], box[1], frame);
-    canvas.drawLine(box[2], box[3], frame);
+    canvas.drawPath(
+      foot,
+      Paint()
+        ..color = const Color(0xFFD6DCE5).withValues(alpha: 0.10)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+
     if (isSelected) {
       canvas.drawRect(
         rect.inflate(2),
@@ -3129,6 +3214,16 @@ class GalleryPainter3D extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
 
+    final rot = element.rotation * math.pi / 180;
+    final cosR = math.cos(rot);
+    final sinR = math.sin(rot);
+
+    Offset world(double lx, double ly, double z) => p.pointAt(
+          x + (lx * cosR - ly * sinR),
+          y + (lx * sinR + ly * cosR),
+          z,
+        );
+
     final plank = Paint()..color = const Color(0xFFC9A66B);
     final plankDark = Paint()..color = const Color(0xFF9A7C48);
     final nPlanks = 4;
@@ -3137,10 +3232,10 @@ class GalleryPainter3D extends CustomPainter {
     for (var i = 0; i < nPlanks; i++) {
       final z0 = i * plankH + gap / 2;
       final z1 = (i + 1) * plankH - gap / 2;
-      final a = p.pointAt(x - halfW, y + depth, z0);
-      final b = p.pointAt(x + halfW, y + depth, z0);
-      final c = p.pointAt(x + halfW, y + depth, z1);
-      final d = p.pointAt(x - halfW, y + depth, z1);
+      final a = world(-halfW, depth, z0);
+      final b = world(halfW, depth, z0);
+      final c = world(halfW, depth, z1);
+      final d = world(-halfW, depth, z1);
       final face = Path()
         ..moveTo(a.dx, a.dy)
         ..lineTo(b.dx, b.dy)
@@ -3151,13 +3246,27 @@ class GalleryPainter3D extends CustomPainter {
       canvas.drawPath(face, outline);
     }
 
+    // Боковые и задняя рёбра для объёма при повороте.
+    final sideA = world(halfW, depth, 0);
+    final sideB = world(halfW, -depth, 0);
+    final sideC = world(halfW, -depth, h);
+    final sideD = world(halfW, depth, h);
+    final sidePath = Path()
+      ..moveTo(sideA.dx, sideA.dy)
+      ..lineTo(sideB.dx, sideB.dy)
+      ..lineTo(sideC.dx, sideC.dy)
+      ..lineTo(sideD.dx, sideD.dy)
+      ..close();
+    canvas.drawPath(sidePath, plankDark);
+    canvas.drawPath(sidePath, outline);
+
     final legDepth = depth * 2.2;
     for (final t in <double>[-0.36, 0.0, 0.36]) {
-      final bx = x + halfW * 2 * t;
-      final b1 = p.pointAt(bx - halfW * 0.06, y + legDepth, 0);
-      final b2 = p.pointAt(bx + halfW * 0.06, y + legDepth, 0);
-      final b3 = p.pointAt(bx + halfW * 0.06, y + legDepth, h * 0.12);
-      final b4 = p.pointAt(bx - halfW * 0.06, y + legDepth, h * 0.12);
+      final bx = halfW * 2 * t;
+      final b1 = world(bx - halfW * 0.06, legDepth, 0);
+      final b2 = world(bx + halfW * 0.06, legDepth, 0);
+      final b3 = world(bx + halfW * 0.06, legDepth, h * 0.12);
+      final b4 = world(bx - halfW * 0.06, legDepth, h * 0.12);
       final foot = Path()
         ..moveTo(b1.dx, b1.dy)
         ..lineTo(b2.dx, b2.dy)
