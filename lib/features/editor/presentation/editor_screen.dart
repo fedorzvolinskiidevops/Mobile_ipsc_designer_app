@@ -12,6 +12,7 @@ import '../../../core/models/prop_catalog.dart';
 import '../../../core/models/stage.dart';
 import '../../../core/models/stage_element.dart';
 import '../../../core/services/stage_pdf_exporter.dart';
+import '../../../core/models/print_camera.dart';
 import '../../stage_library/providers/stages_provider.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
@@ -406,12 +407,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     }
   }
 
-  /// Снапшот для PDF: рендер GalleryPainter3D в оффскрин 2000×1250
-  /// с камерой по умолчанию — перспективный вид с линии огня,
-  /// независимый от зума и панорамы пользователя.
+  /// Снапшот для PDF: рендер GalleryPainter3D в оффскрин 2000×1250.
+  /// Печатная камера отодвигает фокус так, чтобы все элементы (включая
+  /// стартовые позиции у линии огня) попали в кадр; пол продлевается к
+  /// камере, чтобы низ не пустовал. Не зависит от зума/панорамы.
   Future<Uint8List> _renderPrintSnapshot() async {
     const width = 2000;
     const height = 1250;
+    final depth = PrintCamera.fitFocus(
+      elements: _stage.elements,
+      width: width.toDouble(),
+      height: height.toDouble(),
+    );
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     GalleryPainter3D(
@@ -419,6 +426,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       selectedId: null,
       cameraScale: 1.0,
       cameraOffset: Offset.zero,
+      cameraDepth: depth,
     ).paint(canvas, Size(width.toDouble(), height.toDouble()));
     final picture = recorder.endRecording();
     final image = await picture.toImage(width, height);
@@ -1553,11 +1561,20 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 }
 
 class _Perspective {
-  _Perspective(this.size, {this.scale = 1.0, this.offset = Offset.zero});
+  _Perspective(
+    this.size, {
+    this.scale = 1.0,
+    this.offset = Offset.zero,
+    this.depth = camDepth,
+  });
 
   final Size size;
   final double scale;
   final Offset offset;
+
+  /// Глубина фокуса (точка схода лучей). Печатная камера может отодвигать
+  /// её назад, чтобы ближние боковые элементы попали в кадр PDF.
+  final double depth;
 
   static const double camHeight = 1.7;
   static const double camDepth = 52;
@@ -1572,7 +1589,7 @@ class _Perspective {
   double get kv => (floorNearY - horizonY) * 2 / camHeight;
   double get kx => kv;
 
-  double dOf(double y) => camDepth - y;
+  double dOf(double y) => depth - y;
 
   double screenYFromD(double d) => horizonY + kv * camHeight / d;
 
@@ -1592,7 +1609,7 @@ class _Perspective {
       return null;
     }
     final d = kv * camHeight / dy;
-    final y = camDepth - d;
+    final y = depth - d;
     if (y < 0 || y > nearY) {
       return null;
     }
@@ -1652,6 +1669,7 @@ class GalleryPainter3D extends CustomPainter {
     required this.selectedId,
     required this.cameraScale,
     required this.cameraOffset,
+    this.cameraDepth = _Perspective.camDepth,
     this.previewStart,
     this.previewEnd,
   });
@@ -1660,12 +1678,25 @@ class GalleryPainter3D extends CustomPainter {
   final String? selectedId;
   final double cameraScale;
   final Offset cameraOffset;
+
+  /// Глубина фокуса для печати: больше стандартной — шире угол обзора.
+  final double cameraDepth;
   final (double, double)? previewStart;
   final (double, double)? previewEnd;
 
+  /// Ближняя граница рисуемого пола: фиксированная глубина d = 2 перед
+  /// фокусом (в дефолте это nearY). При отодвинутом фокусе пол продлевается
+  /// к камере, чтобы низ кадра PDF не пустовал.
+  double get _nearDrawY => cameraDepth - 2.0;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final p = _Perspective(size, scale: cameraScale, offset: cameraOffset);
+    final p = _Perspective(
+      size,
+      scale: cameraScale,
+      offset: cameraOffset,
+      depth: cameraDepth,
+    );
 
     // небо
     final sky = Paint()
@@ -1706,10 +1737,10 @@ class GalleryPainter3D extends CustomPainter {
       -_Perspective.stageHalfWidth,
       _Perspective.stageHalfWidth,
     ]) {
-      final nearFloor = p.floorPoint(side, _Perspective.nearY);
+      final nearFloor = p.floorPoint(side, _nearDrawY);
       final farFloor = p.floorPoint(side, _Perspective.farY);
       final nearTop =
-          p.pointAt(side * 1.13, _Perspective.nearY, _Perspective.bermHeight);
+          p.pointAt(side * 1.13, _nearDrawY, _Perspective.bermHeight);
       final farTop = p.pointAt(side * 1.13, _Perspective.farY, _Perspective.bermHeight);
       final wallPath = Path()
         ..moveTo(nearFloor.dx, nearFloor.dy)
@@ -1741,7 +1772,7 @@ class GalleryPainter3D extends CustomPainter {
     ]) {
       for (var i = 0; i < 70; i++) {
         final by =
-            _Perspective.farY + bermSeed.nextDouble() * (_Perspective.nearY - _Perspective.farY);
+            _Perspective.farY + bermSeed.nextDouble() * (_nearDrawY - _Perspective.farY);
         final bz = 0.05 + bermSeed.nextDouble() * (_Perspective.bermHeight - 0.15);
         final a = p.pointAt(side * 1.02, by, bz);
         final b = p.pointAt(side * 1.02, by, bz + 0.16);
@@ -1764,12 +1795,12 @@ class GalleryPainter3D extends CustomPainter {
     ]) {
       final path = Path()
         ..moveTo(
-          p.floorPoint(pair[0], _Perspective.nearY).dx,
-          p.floorPoint(pair[0], _Perspective.nearY).dy,
+          p.floorPoint(pair[0], _nearDrawY).dx,
+          p.floorPoint(pair[0], _nearDrawY).dy,
         )
         ..lineTo(
-          p.floorPoint(pair[1], _Perspective.nearY).dx,
-          p.floorPoint(pair[1], _Perspective.nearY).dy,
+          p.floorPoint(pair[1], _nearDrawY).dx,
+          p.floorPoint(pair[1], _nearDrawY).dy,
         )
         ..lineTo(
           p.floorPoint(pair[1], _Perspective.farY).dx,
@@ -1785,12 +1816,12 @@ class GalleryPainter3D extends CustomPainter {
 
     final floorPath = Path()
       ..moveTo(
-        p.floorPoint(-_Perspective.corridorHalfWidth, _Perspective.nearY).dx,
-        p.floorPoint(-_Perspective.corridorHalfWidth, _Perspective.nearY).dy,
+        p.floorPoint(-_Perspective.corridorHalfWidth, _nearDrawY).dx,
+        p.floorPoint(-_Perspective.corridorHalfWidth, _nearDrawY).dy,
       )
       ..lineTo(
-        p.floorPoint(_Perspective.corridorHalfWidth, _Perspective.nearY).dx,
-        p.floorPoint(_Perspective.corridorHalfWidth, _Perspective.nearY).dy,
+        p.floorPoint(_Perspective.corridorHalfWidth, _nearDrawY).dx,
+        p.floorPoint(_Perspective.corridorHalfWidth, _nearDrawY).dy,
       )
       ..lineTo(
         p.floorPoint(_Perspective.corridorHalfWidth, _Perspective.farY).dx,
@@ -1803,7 +1834,7 @@ class GalleryPainter3D extends CustomPainter {
       ..close();
     canvas.drawPath(floorPath, Paint()..color = const Color(0xFFA5A19A));
     final floorNear =
-        p.floorPoint(-_Perspective.corridorHalfWidth, _Perspective.nearY);
+        p.floorPoint(-_Perspective.corridorHalfWidth, _nearDrawY);
     final floorFar =
         p.floorPoint(-_Perspective.corridorHalfWidth, _Perspective.farY);
     final grass = Paint()
@@ -1823,7 +1854,7 @@ class GalleryPainter3D extends CustomPainter {
     for (var i = 0; i < 340; i++) {
       final gx = (seed.nextDouble() * 2 - 1) * _Perspective.corridorHalfWidth;
       final gy =
-          _Perspective.farY + seed.nextDouble() * (_Perspective.nearY - _Perspective.farY);
+          _Perspective.farY + seed.nextDouble() * (_nearDrawY - _Perspective.farY);
       final gl = 0.25 + seed.nextDouble() * 0.35;
       final a = p.floorPoint(gx, gy);
       final b = p.floorPoint(gx, gy + gl);
@@ -1836,11 +1867,11 @@ class GalleryPainter3D extends CustomPainter {
     for (double x = -5; x <= 5; x += 1) {
       canvas.drawLine(
         p.floorPoint(x, _Perspective.farY),
-        p.floorPoint(x, _Perspective.nearY),
+        p.floorPoint(x, _nearDrawY),
         gridLine,
       );
     }
-    for (double y = 39; y <= _Perspective.nearY; y += 1) {
+    for (double y = 39; y <= _nearDrawY; y += 1) {
       canvas.drawLine(
         p.floorPoint(-_Perspective.corridorHalfWidth, y),
         p.floorPoint(_Perspective.corridorHalfWidth, y),
@@ -1849,8 +1880,8 @@ class GalleryPainter3D extends CustomPainter {
     }
 
     // линия огня: белая полоса с жёлтой окантовкой на ближнем крае
-    final fl = p.floorPoint(-_Perspective.corridorHalfWidth, _Perspective.nearY);
-    final fr = p.floorPoint(_Perspective.corridorHalfWidth, _Perspective.nearY);
+    final fl = p.floorPoint(-_Perspective.corridorHalfWidth, _nearDrawY);
+    final fr = p.floorPoint(_Perspective.corridorHalfWidth, _nearDrawY);
     final fireLinePaint = Paint()
       ..color = Colors.white.withValues(alpha: 0.85)
       ..strokeWidth = 5

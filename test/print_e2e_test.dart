@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile_ipsc_designer_app/core/models/print_camera.dart';
 import 'package:mobile_ipsc_designer_app/core/models/stage_element.dart';
 import 'package:mobile_ipsc_designer_app/features/editor/presentation/editor_screen.dart';
 
@@ -29,11 +30,18 @@ void main() {
       ),
     ];
 
+    final depth = PrintCamera.fitFocus(
+      elements: elements,
+      width: canvasW,
+      height: canvasH,
+    );
+
     final painter = GalleryPainter3D(
       elements: elements,
       selectedId: null,
       cameraScale: 1.0,
       cameraOffset: Offset.zero,
+      cameraDepth: depth,
     );
 
     await tester.runAsync(() async {
