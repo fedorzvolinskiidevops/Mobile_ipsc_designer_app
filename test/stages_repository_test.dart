@@ -68,15 +68,27 @@ void main() {
       title: 'Тест-стейдж',
       elements: [element],
       briefing: const StageBriefing(
+        exerciseCode: 'C4',
         exerciseKind: 'Стандарт',
         minShots: '12',
         maxPoints: '120',
+        scoringHits: '8',
         targets: '8 картонных, 2 поппера',
         weaponPosition: 'Пистолет в кобуре',
         startPosition: 'Стоя, руки опущены',
         procedure: 'По сигналу...',
         startSignal: 'По звуку',
         safetyAngle: '180',
+        masMinShots: '10',
+        masMaxPoints: '50',
+        masScoringHits: '5',
+        masMaxPointsMas: '45',
+        rapidScoring: true,
+      ),
+      matchInfo: const MatchInfo(
+        title: 'Финал Кубка России',
+        dates: '11 — 16 Ноября 2026',
+        city: 'г. Санкт-Петербург',
       ),
     );
 
@@ -96,14 +108,24 @@ void main() {
     expect(restored.width, 0.35);
     expect(restored.height, 0.56);
     expect(saved.briefing.exerciseKind, 'Стандарт');
+    expect(saved.briefing.exerciseCode, 'C4');
     expect(saved.briefing.minShots, '12');
     expect(saved.briefing.maxPoints, '120');
+    expect(saved.briefing.scoringHits, '8');
     expect(saved.briefing.targets, '8 картонных, 2 поппера');
     expect(saved.briefing.weaponPosition, 'Пистолет в кобуре');
     expect(saved.briefing.startPosition, 'Стоя, руки опущены');
     expect(saved.briefing.procedure, 'По сигналу...');
     expect(saved.briefing.startSignal, 'По звуку');
     expect(saved.briefing.safetyAngle, '180');
+    expect(saved.briefing.masMinShots, '10');
+    expect(saved.briefing.masMaxPoints, '50');
+    expect(saved.briefing.masScoringHits, '5');
+    expect(saved.briefing.masMaxPointsMas, '45');
+    expect(saved.briefing.rapidScoring, isTrue);
+    expect(saved.matchInfo.title, 'Финал Кубка России');
+    expect(saved.matchInfo.dates, '11 — 16 Ноября 2026');
+    expect(saved.matchInfo.city, 'г. Санкт-Петербург');
   });
 
   test('Старый стейдж без брифинга читается с пустыми полями', () async {
@@ -120,6 +142,10 @@ void main() {
     expect(stages, hasLength(1));
     expect(stages.single.briefing.exerciseKind, isEmpty);
     expect(stages.single.briefing.safetyAngle, isEmpty);
+    expect(stages.single.briefing.exerciseCode, isEmpty);
+    expect(stages.single.briefing.masMinShots, isEmpty);
+    expect(stages.single.briefing.rapidScoring, isFalse);
+    expect(stages.single.matchInfo.isEmpty, isTrue);
   });
 
   test('Новый стейдж вставляется в начало списка', () async {

@@ -180,3 +180,18 @@ String stageTargetsSummary(Iterable<StageElement> elements) {
       .map((entry) => '${entry.key} ${entry.value}')
       .join(', ');
 }
+
+/// Суммарное число зачетных мишеней: все цели галереи, кроме NS / NO SHOOT.
+int scoringHitsCount(Iterable<StageElement> elements) {
+  var count = 0;
+  for (final element in elements) {
+    if (!targetPropCategories.contains(element.type.category)) {
+      continue;
+    }
+    if (element.type.label.toUpperCase().contains('NS')) {
+      continue;
+    }
+    count++;
+  }
+  return count;
+}

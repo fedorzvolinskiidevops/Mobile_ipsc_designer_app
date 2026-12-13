@@ -195,9 +195,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     final b = _stage.briefing;
     final autoTargets = stageTargetsSummary(_stage.elements);
     final controllers = <String, TextEditingController>{
+      'exerciseCode': TextEditingController(text: b.exerciseCode),
       'exerciseKind': TextEditingController(text: b.exerciseKind),
       'minShots': TextEditingController(text: b.minShots),
       'maxPoints': TextEditingController(text: b.maxPoints),
+      'scoringHits': TextEditingController(
+        text: b.scoringHits.isNotEmpty
+            ? b.scoringHits
+            : () {
+                final count = scoringHitsCount(_stage.elements);
+                return count > 0 ? '$count' : '';
+              }(),
+      ),
       'targets': TextEditingController(
         text: b.targets.isEmpty ? autoTargets : b.targets,
       ),
@@ -206,7 +215,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       'procedure': TextEditingController(text: b.procedure),
       'startSignal': TextEditingController(text: b.startSignal),
       'safetyAngle': TextEditingController(text: b.safetyAngle),
+      'masMinShots': TextEditingController(text: b.masMinShots),
+      'masMaxPoints': TextEditingController(text: b.masMaxPoints),
+      'masScoringHits': TextEditingController(text: b.masScoringHits),
+      'masMaxPointsMas': TextEditingController(text: b.masMaxPointsMas),
+      'rapidScoring': TextEditingController(
+        text: b.rapidScoring ? '1' : '',
+      ),
+      'matchTitle': TextEditingController(text: _stage.matchInfo.title),
+      'matchDates': TextEditingController(text: _stage.matchInfo.dates),
+      'matchCity': TextEditingController(text: _stage.matchInfo.city),
     };
+    var rapidScoring = b.rapidScoring;
     final result = await showDialog<StageBriefing>(
       context: context,
       builder: (BuildContext dialogContext) {
@@ -226,6 +246,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     children: <Widget>[
                       _briefingField(
                         controllers,
+                        'Код упражнения (например, C4)',
+                        'exerciseCode',
+                      ),
+                      _briefingField(
+                        controllers,
                         '1. Вид упражнения',
                         'exerciseKind',
                       ),
@@ -239,6 +264,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         '3. Максимум очков',
                         'maxPoints',
                       ),
+                      _briefingField(
+                        controllers,
+                        '4. Зачетных попаданий',
+                        'scoringHits',
+                      ),
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Align(
@@ -247,6 +277,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                             onPressed: () => setState(() {
                               controllers['targets']!.text =
                                   stageTargetsSummary(_stage.elements);
+                              final count =
+                                  scoringHitsCount(_stage.elements);
+                              controllers['scoringHits']!.text =
+                                  count > 0 ? '$count' : '';
                             }),
                             icon: const Icon(Icons.auto_fix_high, size: 18),
                             label: const Text('Заполнить по галерее'),
@@ -255,30 +289,77 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       ),
                       _briefingField(
                         controllers,
-                        '4. Мишени',
+                        '5. Мишени',
                         'targets',
                       ),
                       _briefingField(
                         controllers,
-                        '5. Положение оружия',
+                        '6. Положение оружия',
                         'weaponPosition',
                       ),
                       _briefingField(
                         controllers,
-                        '6. Стартовое положение',
+                        '7. Стартовое положение',
                         'startPosition',
                       ),
                       _briefingField(
                         controllers,
-                        '7. Процедура выполнения',
+                        '8. Процедура выполнения',
                         'procedure',
                         maxLines: 3,
                       ),
-                      _briefingField(controllers, '8. Старт по', 'startSignal'),
+                      _briefingField(controllers, '9. Старт по', 'startSignal'),
                       _briefingField(
                         controllers,
-                        '9. Угол безопасности',
+                        '10. Угол безопасности',
                         'safetyAngle',
+                      ),
+                      const Divider(height: 24),
+                      const Text('Для карабина с ручным перезаряжением'),
+                      _briefingField(
+                        controllers,
+                        'Минимум выстрелов',
+                        'masMinShots',
+                      ),
+                      _briefingField(
+                        controllers,
+                        'Максимум очков',
+                        'masMaxPoints',
+                      ),
+                      _briefingField(
+                        controllers,
+                        'Зачетных попаданий',
+                        'masScoringHits',
+                      ),
+                      _briefingField(
+                        controllers,
+                        'Максимум очков (MAS)',
+                        'masMaxPointsMas',
+                      ),
+                      const Divider(height: 24),
+                      SwitchListTile(
+                        title: const Text('Применяется ускоренный подсчет очков'),
+                        value: rapidScoring,
+                        onChanged: (value) => setState(() {
+                          rapidScoring = value;
+                        }),
+                      ),
+                      const Divider(height: 24),
+                      const Text('Матч (колонтитул PDF)'),
+                      _briefingField(
+                        controllers,
+                        'Название матча',
+                        'matchTitle',
+                      ),
+                      _briefingField(
+                        controllers,
+                        'Даты (например, 11 — 16 Ноября 2026)',
+                        'matchDates',
+                      ),
+                      _briefingField(
+                        controllers,
+                        'Город (например, г. Санкт-Петербург)',
+                        'matchCity',
                       ),
                     ],
                   ),
@@ -292,9 +373,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                 FilledButton(
                   onPressed: () => Navigator.of(dialogContext).pop(
                     StageBriefing(
+                      exerciseCode: controllers['exerciseCode']!.text.trim(),
                       exerciseKind: controllers['exerciseKind']!.text.trim(),
                       minShots: controllers['minShots']!.text.trim(),
                       maxPoints: controllers['maxPoints']!.text.trim(),
+                      scoringHits: controllers['scoringHits']!.text.trim(),
                       targets: controllers['targets']!.text.trim(),
                       weaponPosition:
                           controllers['weaponPosition']!.text.trim(),
@@ -302,6 +385,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       procedure: controllers['procedure']!.text.trim(),
                       startSignal: controllers['startSignal']!.text.trim(),
                       safetyAngle: controllers['safetyAngle']!.text.trim(),
+                      masMinShots: controllers['masMinShots']!.text.trim(),
+                      masMaxPoints: controllers['masMaxPoints']!.text.trim(),
+                      masScoringHits:
+                          controllers['masScoringHits']!.text.trim(),
+                      masMaxPointsMas:
+                          controllers['masMaxPointsMas']!.text.trim(),
+                      rapidScoring: rapidScoring,
                     ),
                   ),
                   child: const Text('Применить'),
@@ -318,7 +408,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     if (result == null) {
       return;
     }
-    _updateStage(_stage.copyWith(briefing: result));
+    _updateStage(
+      _stage.copyWith(
+        briefing: result,
+        matchInfo: MatchInfo(
+          title: controllers['matchTitle']!.text.trim(),
+          dates: controllers['matchDates']!.text.trim(),
+          city: controllers['matchCity']!.text.trim(),
+        ),
+      ),
+    );
   }
 
   Widget _briefingField(

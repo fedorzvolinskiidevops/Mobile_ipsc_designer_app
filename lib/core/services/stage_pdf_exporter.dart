@@ -19,6 +19,7 @@ class StagePdfExporter {
     'Вид упражнения',
     'Минимум выстрелов',
     'Максимум очков',
+    'Зачетных попаданий',
     'Мишени',
     'Положение оружия',
     'Стартовое положение',
@@ -37,10 +38,23 @@ class StagePdfExporter {
     return stageTargetsSummary(stage.elements);
   }
 
+  /// Значение «Зачетных попаданий»: ручное из брифинга, иначе сумма
+  /// всех мишеней галереи (кроме NS / NO SHOOT и разметки).
+  @visibleForTesting
+  static String effectiveScoringHits(Stage stage) {
+    final manual = stage.briefing.scoringHits.trim();
+    if (manual.isNotEmpty) {
+      return manual;
+    }
+    final count = scoringHitsCount(stage.elements);
+    return count > 0 ? '$count' : '';
+  }
+
   static List<String> _briefingValues(Stage stage) => <String>[
         stage.briefing.exerciseKind,
         stage.briefing.minShots,
         stage.briefing.maxPoints,
+        effectiveScoringHits(stage),
         effectiveTargets(stage),
         stage.briefing.weaponPosition,
         stage.briefing.startPosition,
@@ -49,6 +63,13 @@ class StagePdfExporter {
         stage.briefing.safetyAngle,
       ];
 
+  /// Заголовок упражнения: с кодом — «Упражнение 1 «C4»», иначе название.
+  @visibleForTesting
+  static String briefingTitle(Stage stage) {
+    final code = stage.briefing.exerciseCode.trim();
+    return code.isEmpty ? stage.title : 'Упражнение ${stage.title} «$code»';
+  }
+
   static Future<bool> export(Stage stage, Uint8List snapshotPng) async {
     final font = await loadTitleFont();
     final doc = buildDocument(stage, snapshotPng, font);
@@ -56,7 +77,9 @@ class StagePdfExporter {
     return pdfSaver(bytes, _fileName(stage));
   }
 
-  /// Одна страница A4: название → картинка галереи → 9 строк брифинга.
+  /// Одна страница A4 в стиле брифингов Атлима: заголовок с кодом
+  /// упражнения, картинка галереи, таблица брифинга, MAS-блок и подпись
+  /// «Применяется ускоренный подсчет очков» над нижним колонтитулом.
   @visibleForTesting
   static pw.Document buildDocument(
     Stage stage,
@@ -73,6 +96,8 @@ class StagePdfExporter {
       throw Exception('Некорректный PNG снапшота канваса');
     }
     final fitted = fitBriefingImageSize(pngW, pngH, pageFormat);
+    final briefing = stage.briefing;
+    final title = briefingTitle(stage);
     doc.addPage(
       pw.Page(
         pageFormat: pageFormat,
@@ -80,8 +105,8 @@ class StagePdfExporter {
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: <pw.Widget>[
             pw.Text(
-              stage.title,
-              maxLines: 1,
+              title,
+              maxLines: 2,
               textAlign: pw.TextAlign.center,
               style: pw.TextStyle(
                 font: font,
@@ -98,25 +123,76 @@ class StagePdfExporter {
               ),
             ),
             pw.SizedBox(height: 16),
-            pw.Expanded(
-              child: pw.Column(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceEvenly,
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: <pw.Widget>[
-                  for (final (index, label) in briefingLabels.indexed)
-                    _briefingRow(
-                      '${index + 1}. $label',
-                      _briefingValues(stage)[index],
-                      font,
-                    ),
-                ],
+            for (final (index, label) in briefingLabels.indexed)
+              _briefingRow('${index + 1}. $label', _briefingValues(stage)[index], font),
+            if (briefing.hasMasBlock) ...<pw.Widget>[
+              pw.SizedBox(height: 14),
+              pw.Text(
+                'Для карабина с ручным перезаряжением',
+                style: pw.TextStyle(
+                  font: font,
+                  fontSize: 12,
+                  fontWeight: pw.FontWeight.bold,
+                ),
               ),
+              pw.SizedBox(height: 4),
+              _briefingRow(
+                'Минимум выстрелов',
+                briefing.masMinShots,
+                font,
+              ),
+              _briefingRow('Максимум очков', briefing.masMaxPoints, font),
+              _briefingRow(
+                'Зачетных попаданий',
+                briefing.masScoringHits,
+                font,
+              ),
+              _briefingRow(
+                'Максимум очков (MAS)',
+                briefing.masMaxPointsMas,
+                font,
+              ),
+            ],
+            pw.Spacer(),
+            pw.Container(
+              height: 1,
+              color: PdfColors.grey400,
             ),
+            pw.SizedBox(height: 6),
+            pw.Text(
+              'Применяется ускоренный подсчет очков',
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(font: font, fontSize: 10),
+            ),
+            pw.SizedBox(height: 10),
+            _matchFooter(stage.matchInfo, font),
           ],
         ),
       ),
     );
     return doc;
+  }
+
+  static pw.Widget _matchFooter(MatchInfo info, pw.Font font) {
+    final style = pw.TextStyle(font: font, fontSize: 9);
+    final parts = <String>[
+      if (info.dates.isNotEmpty) info.dates,
+      if (info.city.isNotEmpty) info.city,
+    ];
+    final left = info.title.isEmpty ? '' : info.title;
+    final right = parts.join(' / ');
+    if (left.isEmpty && right.isEmpty) {
+      return pw.SizedBox();
+    }
+    return pw.Row(
+      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+      children: <pw.Widget>[
+        pw.Expanded(child: pw.Text(left, style: style)),
+        pw.Expanded(
+          child: pw.Text(right, textAlign: pw.TextAlign.end, style: style),
+        ),
+      ],
+    );
   }
 
   static pw.Widget _briefingRow(String label, String value, pw.Font font) {
@@ -151,7 +227,7 @@ class StagePdfExporter {
   }
 
   /// Подгонка фото под портретную страницу: сверху заголовок,
-  /// ниже картинка, затем 9 строк брифинга, всё внутри полей A4.
+  /// ниже картинка, затем 10 строк брифинга, всё внутри полей A4.
   @visibleForTesting
   static ({double width, double height}) fitBriefingImageSize(
     double imgW,
@@ -161,7 +237,8 @@ class StagePdfExporter {
     const titleH = 28.0;
     const gap1 = 10.0;
     const gap2 = 16.0;
-    const rowsH = 9 * 24.0;
+    const rowsH = 10 * 24.0;
+    const footerH = 60.0;
     final pageW = pageFormat.width - pageFormat.marginLeft - pageFormat.marginRight;
     final availH = pageFormat.height -
         pageFormat.marginTop -
@@ -169,7 +246,8 @@ class StagePdfExporter {
         titleH -
         gap1 -
         gap2 -
-        rowsH;
+        rowsH -
+        footerH;
     final ratio = imgW / imgH;
     double w = pageW;
     double h = w / ratio;

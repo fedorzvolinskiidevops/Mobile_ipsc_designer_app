@@ -321,7 +321,7 @@ void main() {
     );
   });
 
-  testWidgets('Диалог брифинга: 9 полей, поля 8–9 сохраняются',
+  testWidgets('Диалог брифинга: поля, MAS-блок, матч сохраняются',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(900, 1800);
     tester.view.devicePixelRatio = 1.0;
@@ -337,34 +337,84 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Брифинг упражнения'), findsOneWidget);
+    expect(find.text('Код упражнения (например, C4)'), findsOneWidget);
     expect(find.text('1. Вид упражнения'), findsOneWidget);
     expect(find.text('2. Минимум выстрелов'), findsOneWidget);
     expect(find.text('3. Максимум очков'), findsOneWidget);
-    expect(find.text('4. Мишени'), findsOneWidget);
-    expect(find.text('5. Положение оружия'), findsOneWidget);
-    expect(find.text('6. Стартовое положение'), findsOneWidget);
-    expect(find.text('7. Процедура выполнения'), findsOneWidget);
-    expect(find.text('8. Старт по'), findsOneWidget);
-    expect(find.text('9. Угол безопасности'), findsOneWidget);
+    expect(find.text('4. Зачетных попаданий'), findsOneWidget);
+    expect(find.text('5. Мишени'), findsOneWidget);
 
+    final dialogList = find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+
+    await tester.scrollUntilVisible(
+      find.text('10. Угол безопасности'),
+      120,
+      scrollable: dialogList,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('6. Положение оружия'), findsOneWidget);
+    expect(find.text('7. Стартовое положение'), findsOneWidget);
+    expect(find.text('8. Процедура выполнения'), findsOneWidget);
+    expect(find.text('9. Старт по'), findsOneWidget);
+    expect(find.text('10. Угол безопасности'), findsOneWidget);
+    expect(find.text('Для карабина с ручным перезаряжением'), findsOneWidget);
+    expect(
+      find.text('Применяется ускоренный подсчет очков'),
+      findsOneWidget,
+    );
+    expect(find.text('Матч (колонтитул PDF)'), findsOneWidget);
+
+    Future<void> scrollTo(Finder target) async {
+      await tester.scrollUntilVisible(target, 120, scrollable: dialogList);
+      await tester.pumpAndSettle();
+    }
+
+    await scrollTo(find.text('9. Старт по'));
     await tester.enterText(
-      find.widgetWithText(TextField, '8. Старт по'),
+      find.widgetWithText(TextField, '9. Старт по'),
       'По звуку',
     );
     await tester.pump();
+
+    await scrollTo(find.text('10. Угол безопасности'));
     await tester.enterText(
-      find.widgetWithText(TextField, '9. Угол безопасности'),
+      find.widgetWithText(TextField, '10. Угол безопасности'),
       '180',
+    );
+    await tester.pump();
+
+    await scrollTo(find.text('Название матча'));
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Название матча'),
+      'Финал Кубка России',
     );
     await tester.pump();
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
+
+    await scrollTo(find.text('Отмена'));
     await tester.tap(find.text('Применить'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byIcon(Icons.description_outlined));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextField, 'По звуку'), findsOneWidget);
-    expect(find.widgetWithText(TextField, '180'), findsOneWidget);
+
+    await scrollTo(find.text('9. Старт по'));
+    expect(
+      find.widgetWithText(TextField, 'По звуку'),
+      findsOneWidget,
+    );
+
+    await scrollTo(find.text('Название матча'));
+    expect(
+      find.widgetWithText(TextField, 'Финал Кубка России'),
+      findsOneWidget,
+    );
   });
 }

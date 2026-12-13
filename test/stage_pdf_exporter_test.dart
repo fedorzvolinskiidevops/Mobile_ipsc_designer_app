@@ -78,7 +78,8 @@ void main() {
         28.0 -
         10.0 -
         16.0 -
-        9 * 24.0;
+        10 * 24.0 -
+        60.0;
     for (final (w, h) in [(800, 600), (1600, 900), (4, 4), (2400, 1600)]) {
       final size = StagePdfExporter.fitBriefingImageSize(
         w.toDouble(),
@@ -139,14 +140,69 @@ void main() {
     final bytes = await doc.save();
 
     final labels = StagePdfExporter.briefingLabels;
-    expect(labels, hasLength(9));
-    expect(labels[3], 'Мишени');
+    expect(labels, hasLength(10));
+    expect(labels[4], 'Мишени');
+    expect(labels[3], 'Зачетных попаданий');
 
     final ascii = String.fromCharCodes(bytes);
     expect(ascii.contains('/Count 1'), isTrue,
         reason: 'PDF must be a single page: title + image + briefing');
     expect(ascii.contains('/Count 2'), isFalse,
         reason: 'landscape gallery-only page must be gone');
+  });
+
+  test('briefingTitle composes atlim-style heading with code', () {
+    final coded = Stage(
+      id: 's1',
+      title: '1',
+      briefing: const StageBriefing(exerciseCode: 'C4'),
+    );
+    expect(StagePdfExporter.briefingTitle(coded), 'Упражнение 1 «C4»');
+    final plain = Stage(id: 's2', title: 'Упражнение 2');
+    expect(StagePdfExporter.briefingTitle(plain), 'Упражнение 2');
+  });
+
+  test('MAS block, rapid scoring and footer visibility flags', () {
+    expect(const StageBriefing().hasMasBlock, isFalse);
+    expect(const StageBriefing(masMinShots: '10').hasMasBlock, isTrue);
+    expect(const StageBriefing(masMaxPointsMas: '45').hasMasBlock, isTrue);
+    expect(const StageBriefing().rapidScoring, isFalse);
+    expect(const StageBriefing(rapidScoring: true).rapidScoring, isTrue);
+    expect(const MatchInfo().isEmpty, isTrue);
+    expect(
+      const MatchInfo(city: 'г. Санкт-Петербург').isEmpty,
+      isFalse,
+    );
+  });
+
+  test('buildDocument stays single page with MAS block and match footer',
+      () async {
+    final font = await StagePdfExporter.loadTitleFont();
+    final stage = Stage(
+      id: 's1',
+      title: '1',
+      briefing: const StageBriefing(
+        exerciseCode: 'C4',
+        masMinShots: '10',
+        masMaxPoints: '50',
+        masScoringHits: '5',
+        masMaxPointsMas: '45',
+        rapidScoring: true,
+      ),
+      matchInfo: const MatchInfo(
+        title: 'Финал Кубка России',
+        dates: '11 — 16 Ноября 2026',
+        city: 'г. Санкт-Петербург',
+      ),
+    );
+    final doc = StagePdfExporter.buildDocument(stage, makePng(800, 600), font);
+    final bytes = await doc.save();
+
+    expect(StagePdfExporter.briefingTitle(stage), 'Упражнение 1 «C4»');
+    final ascii = String.fromCharCodes(bytes);
+    expect(ascii.contains('/Count 1'), isTrue,
+        reason: 'MAS block and footer must stay on the single briefing page');
+    expect(ascii.contains('/Count 2'), isFalse);
   });
 
   test('effectiveTargets prefers manual briefing value', () {
@@ -207,5 +263,56 @@ void main() {
       StagePdfExporter.effectiveTargets(stage),
       'IPSC Standart 2, Мини-поппер 1',
     );
+  });
+
+  test('effectiveScoringHits prefers manual value then counts gallery targets',
+      () {
+    final elements = <StageElement>[
+      const StageElement(
+        id: 'a',
+        type: StageElementType.ipscStandart,
+        position: Offset(0, 40),
+        width: 0.45,
+        height: 0.8,
+      ),
+      const StageElement(
+        id: 'ns',
+        type: StageElementType.nsIpsc,
+        position: Offset(1, 40),
+        width: 0.45,
+        height: 0.8,
+      ),
+      const StageElement(
+        id: 'p',
+        type: StageElementType.miniPopper,
+        position: Offset(-1, 42),
+        width: 0.175,
+        height: 0.4,
+      ),
+      const StageElement(
+        id: 'pns',
+        type: StageElementType.popperNs,
+        position: Offset(-2, 42),
+        width: 0.35,
+        height: 0.8,
+      ),
+      const StageElement(
+        id: 'f',
+        type: StageElementType.faultLine,
+        position: Offset(0, 48),
+        width: 3,
+        height: 0.05,
+      ),
+    ];
+    final manual = Stage(
+      id: 's1',
+      title: 's',
+      elements: elements,
+      briefing: const StageBriefing(scoringHits: '7'),
+    );
+    expect(StagePdfExporter.effectiveScoringHits(manual), '7');
+
+    final auto = Stage(id: 's2', title: 's', elements: elements);
+    expect(StagePdfExporter.effectiveScoringHits(auto), '2');
   });
 }
