@@ -132,12 +132,16 @@ void main() {
       final font = await StagePdfExporter.loadTitleFont();
       final doc = StagePdfExporter.buildDocument(stage, png, font);
       final bytes = await doc.save();
-      final out = File('/tmp/ipsc-pdf-preview/stage-demo-v144.pdf');
-      await out.create(recursive: true);
-      await out.writeAsBytes(bytes);
-      final outWin =
-          File('/mnt/c/Users/ThinkPro/AppData/Local/Temp/rufp/preview_stage.pdf');
-      await outWin.writeAsBytes(bytes);
+      final isCi = Platform.environment['CI'] != null;
+      if (!isCi) {
+        final out = File('/tmp/ipsc-pdf-preview/stage-demo-v144.pdf');
+        await out.create(recursive: true);
+        await out.writeAsBytes(bytes);
+        final outWin = File(
+          '/mnt/c/Users/ThinkPro/AppData/Local/Temp/rufp/preview_stage.pdf',
+        );
+        await outWin.writeAsBytes(bytes);
+      }
       expect(bytes.length, greaterThan(50000));
     });
   });
