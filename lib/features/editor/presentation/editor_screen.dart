@@ -506,20 +506,23 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     }
   }
 
-  /// Снапшот для PDF: рендер GalleryPainter3D в оффскрин 2000×1250.
-  /// Печатная камера отодвигает фокус так, чтобы все элементы (включая
-  /// стартовые позиции у линии огня) попали в кадр; пол строится по
-  /// фактической расстановке элементов, чтобы прямоугольный стейдж
-  /// занимал пропорциональную часть кадра.
+  /// Снапшот для PDF: рендер GalleryPainter3D с печатной камерой-«дроном»
+  /// (наклон ~30° вниз, песчаный фон без неба), чтобы план читался как
+  /// в брифингах Атлима; декорации остаются честным 3D.
   Future<Uint8List> _renderPrintSnapshot() async {
     const width = 2000;
     const height = 1250;
     final bounds = GalleryBounds.of(_stage.elements);
-    final depth = PrintCamera.fitFocus(
+    final tilt = PrintCamera.printTilt(
       elements: _stage.elements,
-      width: width.toDouble(),
-      height: height.toDouble(),
       bounds: bounds,
+    );
+    final camHeight = PrintCamera.camHeight * PrintCamera.lift;
+    final frame = PrintCamera.frame(
+      bounds: bounds,
+      standoff: tilt.standoff,
+      camHeight: camHeight,
+      tiltDeg: tilt.tiltDeg,
     );
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
@@ -528,9 +531,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       selectedId: null,
       cameraScale: 1.0,
       cameraOffset: Offset.zero,
-      cameraDepth: depth,
-      cameraHeight: PrintCamera.camHeight,
+      cameraDepth: 0,
+      cameraHeight: camHeight,
       fitBounds: bounds,
+      cameraTilt: tilt.tiltDeg,
+      cameraY: bounds.nearEdge + tilt.standoff,
+      cameraFocal: frame.focal,
+      cameraPrincipalY: frame.principal,
     ).paint(canvas, Size(width.toDouble(), height.toDouble()));
     final picture = recorder.endRecording();
     final image = await picture.toImage(width, height);
@@ -1671,6 +1678,10 @@ class _Perspective {
     this.offset = Offset.zero,
     this.depth = camDepth,
     this.camHeight = referenceCamHeight,
+    this.tiltDeg = 0,
+    this.cameraY,
+    this.focal,
+    this.principalY,
   });
 
   final Size size;
@@ -1685,6 +1696,18 @@ class _Perspective {
   /// глаз, чтобы барьеры читались «сверху», как в брифингах Атлима.
   final double camHeight;
 
+  /// Наклон камеры вниз от горизонта, градусы. 0 — уровень глаз
+  /// (редактор): формулы вырождаются в прежние. Печатный «дрон» — 30–35°.
+  final double tiltDeg;
+
+  /// Позиция камеры по y (метры). null — на глубине фокуса (редактор).
+  final double? cameraY;
+
+  /// Фокусное и главная точка для дрона: screenY = principalY + focal·v/d.
+  /// null — калибровка уровня глаз (horizonY + kv·v/d).
+  final double? focal;
+  final double? principalY;
+
   /// Высота глаз, на которую откалибровано фокусное расстояние kv.
   static const double referenceCamHeight = 1.7;
   static const double camDepth = 52;
@@ -1695,23 +1718,48 @@ class _Perspective {
 
   double get horizonY => size.height * 0.14;
   double get floorNearY => size.height * 0.96;
-  /// Фокусное расстояние: горизонт пола (z=0) на расстоянии 2 м перед
-  /// фокусом занимает полосу до floorNearY. kv·camHeight инвариантно к
-  /// высоте камеры, поэтому подъём камеры меняет только ракурс верхов.
-  double get kv => (floorNearY - horizonY) * 2 / camHeight;
+
+  /// Позиция камеры по y: явная для «дрона», иначе старая модель.
+  double get _camY => cameraY ?? depth;
+
+  /// Наклон вниз, радианы; проекции на оси взгляда.
+  double get _tilt => tiltDeg * math.pi / 180;
+  double get _sinT => math.sin(_tilt);
+  double get _cosT => math.cos(_tilt);
+
+  /// Глубина (вдоль взгляда) и смещение ниже оси взгляда для точки (y, z)
+  /// относительно камеры. d>0 — перед камерой, v>0 — ниже оси (ниже
+  /// горизонта на экране).
+  (double, double) _view(double y, double z) {
+    final dy = _camY - y;
+    final vz = z - camHeight;
+    return (dy * _cosT - vz * _sinT, -dy * _sinT - vz * _cosT);
+  }
+
+  /// Фокусное: у дрона задаётся явно, иначе калибровка уровня глаз —
+  /// пол на 2 м перед фокусом занимает полосу до floorNearY.
+  double get kv => focal ?? (floorNearY - horizonY) * 2 / camHeight;
   double get kx => kv;
+
+  /// Главная точка: у дрона задаётся явно, иначе прежний горизонт.
+  double get _principal =>
+      principalY ?? horizonY;
 
   double dOf(double y) => depth - y;
 
-  double screenYFromD(double d) => horizonY + kv * camHeight / d;
+  double screenYFromD(double d) => _principal + kv * camHeight / d;
 
   Offset floorPoint(double x, double y) {
-    final d = dOf(y);
-    final base = Offset(size.width / 2 + kx * x / d, screenYFromD(d));
+    final (d, v) = _view(y, 0);
+    final py = _principal + kv * v / d;
+    final base = Offset(size.width / 2 + kx * x / d, py);
     return Offset(base.dx * scale + offset.dx, base.dy * scale + offset.dy);
   }
 
   (double, double)? floorFromScreen(Offset point) {
+    if (tiltDeg != 0) {
+      return null;
+    }
     final p = Offset(
       (point.dx - offset.dx) / scale,
       (point.dy - offset.dy) / scale,
@@ -1737,12 +1785,11 @@ class _Perspective {
   double widthPx(double meters, double d) => kx * meters / d * scale;
 
   /// Экранная позиция точки, стоящей на полу в (x, y) на высоте z метров.
-  /// Честная перспектива камеры на высоте camHeight: с ростом z точка
-  /// поднимается к горизонту и сходится в него при z = camHeight.
+  /// Честная перспектива: наклонная камера (дрон) либо уровень глаз.
   Offset pointAt(double x, double y, double z) {
-    final d = dOf(y);
+    final (d, v) = _view(y, z);
     final px = size.width / 2 + kx * x / d;
-    final py = horizonY + kv * (camHeight - z) / d;
+    final py = _principal + kv * v / d;
     return Offset(px * scale + offset.dx, py * scale + offset.dy);
   }
 
@@ -1787,6 +1834,10 @@ class GalleryPainter3D extends CustomPainter {
     this.fitBounds,
     this.previewStart,
     this.previewEnd,
+    this.cameraTilt = 0,
+    this.cameraY,
+    this.cameraFocal,
+    this.cameraPrincipalY,
   });
 
   final List<StageElement> elements;
@@ -1806,6 +1857,17 @@ class GalleryPainter3D extends CustomPainter {
   final GalleryBounds? fitBounds;
   final (double, double)? previewStart;
   final (double, double)? previewEnd;
+
+  /// Наклон печатной камеры-«дрона» вниз от горизонта, градусы; 0 —
+  /// прежний ракурс уровня глаз.
+  final double cameraTilt;
+
+  /// Позиция камеры по y: standoff за ближней кромкой галереи.
+  final double? cameraY;
+
+  /// Фокусное и главная точка печатной проекции (PrintCamera.frame).
+  final double? cameraFocal;
+  final double? cameraPrincipalY;
 
   GalleryBounds get _bounds => fitBounds ?? GalleryBounds.fallback;
 
@@ -1829,45 +1891,50 @@ class GalleryPainter3D extends CustomPainter {
       offset: cameraOffset,
       depth: cameraDepth,
       camHeight: cameraHeight,
+      tiltDeg: cameraTilt,
+      cameraY: cameraY,
+      focal: cameraFocal,
+      principalY: cameraPrincipalY,
     );
 
-    // небо
-    final sky = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset(0, 0),
-        Offset(0, p.horizonY),
-        <Color>[const Color(0xFF7FAFD4), const Color(0xFFDCEAF2)],
+    final isDrone = cameraTilt > 0;
+    // «Дрон»: за дальней кромкой — сплошной песок до верха кадра, без
+    // неба; уровень глаз — прежние небо, валы и трава.
+    if (isDrone) {
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, size.width, size.height),
+        Paint()..color = const Color(0xFFC7AC7B),
       );
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.width, p.horizonY),
-      sky,
-    );
-    _drawClouds(canvas, size, p.horizonY);
+    } else {
+      // небо
+      final sky = Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(0, 0),
+          Offset(0, p.horizonY),
+          <Color>[const Color(0xFF7FAFD4), const Color(0xFFDCEAF2)],
+        );
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, size.width, p.horizonY),
+        sky,
+      );
+      _drawClouds(canvas, size, p.horizonY);
 
-    canvas.drawRect(
-      Rect.fromLTWH(0, p.horizonY, size.width, size.height - p.horizonY),
-      Paint()..color = const Color(0xFF5E6C42),
-    );
+      canvas.drawRect(
+        Rect.fromLTWH(0, p.horizonY, size.width, size.height - p.horizonY),
+        Paint()..color = const Color(0xFF5E6C42),
+      );
+    }
 
     final farFloorL = p.floorPoint(-_halfWidth, _farY);
     final farFloorR = p.floorPoint(_halfWidth, _farY);
-    final farTopL = p.pointAt(
-      -_halfWidth * 1.13,
-      _farY,
-      _Perspective.bermHeight,
-    );
-    final farTopR = p.pointAt(
-      _halfWidth * 1.13,
-      _farY,
-      _Perspective.bermHeight,
-    );
 
     // боковые земляные валы (рисуются первыми, дальний вал их перекроет)
     final bermSide = Paint()..color = const Color(0xFF7A8A5A);
     for (final side in <double>[-_halfWidth, _halfWidth]) {
       final nearFloor = p.floorPoint(side, _nearDrawY);
       final farFloor = p.floorPoint(side, _farY);
-      final nearTop = p.pointAt(side * 1.13, _nearDrawY, _Perspective.bermHeight);
+      final nearTop =
+          p.pointAt(side * 1.13, _nearDrawY, _Perspective.bermHeight);
       final farTop = p.pointAt(side * 1.13, _farY, _Perspective.bermHeight);
       final wallPath = Path()
         ..moveTo(nearFloor.dx, nearFloor.dy)
@@ -1879,6 +1946,10 @@ class GalleryPainter3D extends CustomPainter {
     }
 
     // дальний земляной вал (трава на склоне) — поверх боковых, торцы скрыты
+    final farTopL =
+        p.pointAt(-_halfWidth * 1.13, _farY, _Perspective.bermHeight);
+    final farTopR =
+        p.pointAt(_halfWidth * 1.13, _farY, _Perspective.bermHeight);
     final farPath = Path()
       ..moveTo(farFloorL.dx, farFloorL.dy)
       ..lineTo(farFloorR.dx, farFloorR.dy)
@@ -1896,7 +1967,8 @@ class GalleryPainter3D extends CustomPainter {
     for (final side in <double>[-_halfWidth, _halfWidth]) {
       for (var i = 0; i < 70; i++) {
         final by = _farY + bermSeed.nextDouble() * (_nearDrawY - _farY);
-        final bz = 0.05 + bermSeed.nextDouble() * (_Perspective.bermHeight - 0.15);
+        final bz =
+            0.05 + bermSeed.nextDouble() * (_Perspective.bermHeight - 0.15);
         final a = p.pointAt(side * 1.02, by, bz);
         final b = p.pointAt(side * 1.02, by, bz + 0.16);
         canvas.drawLine(a, b, bermStroke);
@@ -1910,30 +1982,32 @@ class GalleryPainter3D extends CustomPainter {
       canvas.drawLine(a, b, bermStroke);
     }
 
-    final strip = Paint()..color = const Color(0xFF8A7B5E);
-    for (final pair in <List<double>>[
-      [-_halfWidth, -_corridorHalfWidth],
-      [_corridorHalfWidth, _halfWidth],
-    ]) {
-      final path = Path()
-        ..moveTo(
-          p.floorPoint(pair[0], _nearDrawY).dx,
-          p.floorPoint(pair[0], _nearDrawY).dy,
-        )
-        ..lineTo(
-          p.floorPoint(pair[1], _nearDrawY).dx,
-          p.floorPoint(pair[1], _nearDrawY).dy,
-        )
-        ..lineTo(
-          p.floorPoint(pair[1], _farY).dx,
-          p.floorPoint(pair[1], _farY).dy,
-        )
-        ..lineTo(
-          p.floorPoint(pair[0], _farY).dx,
-          p.floorPoint(pair[0], _farY).dy,
-        )
-        ..close();
-      canvas.drawPath(path, strip);
+    if (!isDrone) {
+      final strip = Paint()..color = const Color(0xFF8A7B5E);
+      for (final pair in <List<double>>[
+        [-_halfWidth, -_corridorHalfWidth],
+        [_corridorHalfWidth, _halfWidth],
+      ]) {
+        final path = Path()
+          ..moveTo(
+            p.floorPoint(pair[0], _nearDrawY).dx,
+            p.floorPoint(pair[0], _nearDrawY).dy,
+          )
+          ..lineTo(
+            p.floorPoint(pair[1], _nearDrawY).dx,
+            p.floorPoint(pair[1], _nearDrawY).dy,
+          )
+          ..lineTo(
+            p.floorPoint(pair[1], _farY).dx,
+            p.floorPoint(pair[1], _farY).dy,
+          )
+          ..lineTo(
+            p.floorPoint(pair[0], _farY).dx,
+            p.floorPoint(pair[0], _farY).dy,
+          )
+          ..close();
+        canvas.drawPath(path, strip);
+      }
     }
 
     final floorPath = Path()

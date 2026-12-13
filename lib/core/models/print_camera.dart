@@ -27,6 +27,10 @@ class PrintCamera {
   static const double defaultHeight = 1250;
   static const double margin = 24;
 
+  /// Подъём печатной камеры относительно [camHeight] для ракурса-«дрона»
+  /// (наклон ~30° вниз рассчитывает [printTilt]).
+  static const double lift = 1.1;
+
   /// Верх «высотных» типов в метрах над полом (для проверки кадра по z).
   static double elementTopZ(StageElementType type) {
     switch (type) {
@@ -108,6 +112,54 @@ class PrintCamera {
       }
     }
     return focus.clamp(b.nearEdge + 2.0, b.nearEdge + 12.0);
+  }
+
+  /// Наклон печатной камеры (пинхол, рысканье нулевое): камера стоит на
+  /// [nearEdge + standoff] по y и высоте camHeight·lift, взгляд под ~30°
+  /// вниз. «Дрон»: сверху-сзади на всю галерею, декорации читаются
+  /// объёмом, как в брифингах Атлима.
+  static ({double standoff, double tiltDeg}) printTilt({
+    required List<StageElement> elements,
+    required GalleryBounds bounds,
+    double width = defaultWidth,
+    double height = defaultHeight,
+  }) {
+    final standoff = math.max(3.0, (bounds.nearEdge - bounds.farEdge) * 0.5);
+    return (standoff: standoff, tiltDeg: 30.0);
+  }
+
+  /// Кадрирование дрона: фокусное и главная точка проекции, при которых
+  /// ближняя кромка галереи ложится на 0.96 высоты кадра, дальняя — на
+  /// 0.25; при нехватке ширины фокусное ужимается (ближняя кромка
+  /// остаётся прижатой к низу).
+  static ({double focal, double principal}) frame({
+    required GalleryBounds bounds,
+    required double standoff,
+    required double camHeight,
+    required double tiltDeg,
+    double width = defaultWidth,
+    double height = defaultHeight,
+  }) {
+    final t = tiltDeg * math.pi / 180;
+    final sinT = math.sin(t);
+    final cosT = math.cos(t);
+    final camY = bounds.nearEdge + standoff;
+
+    double rAt(double y) {
+      final dy = camY - y;
+      final d = dy * cosT + camHeight * sinT;
+      final v = -dy * sinT - (-camHeight) * cosT;
+      return v / d;
+    }
+
+    final rNear = rAt(bounds.nearEdge);
+    final rFar = rAt(bounds.farEdge);
+    final kv = height * (0.96 - 0.25) / (rNear - rFar);
+    final dNear = standoff * cosT + camHeight * sinT;
+    final kvWide = (width / 2 - margin) * dNear / (bounds.halfWidth + 0.3);
+    final focal = math.min(kv, kvWide);
+    final principal = height * 0.96 - focal * rNear;
+    return (focal: focal, principal: principal);
   }
 }
 
