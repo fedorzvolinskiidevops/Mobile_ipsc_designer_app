@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile_ipsc_designer_app/core/models/print_camera.dart';
 import 'package:mobile_ipsc_designer_app/core/models/stage_element.dart';
 import 'package:mobile_ipsc_designer_app/features/editor/presentation/editor_screen.dart';
 
@@ -10,7 +9,7 @@ const double canvasW = 2000;
 const double canvasH = 1250;
 
 void main() {
-  testWidgets('E2E: печатная камера + пейнтер рендерит все мишени',
+  testWidgets('E2E: дефолтная камера + пейнтер рендерит все мишени',
       (WidgetTester tester) async {
     final elements = <StageElement>[
       for (var i = 0; i < 8; i++)
@@ -30,17 +29,11 @@ void main() {
       ),
     ];
 
-    final camera = PrintCamera.fit(
-      elements: elements,
-      width: canvasW,
-      height: canvasH,
-    );
-
     final painter = GalleryPainter3D(
       elements: elements,
       selectedId: null,
-      cameraScale: camera.scale,
-      cameraOffset: camera.offset,
+      cameraScale: 1.0,
+      cameraOffset: Offset.zero,
     );
 
     await tester.runAsync(() async {

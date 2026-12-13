@@ -12,7 +12,6 @@ import '../../../core/models/prop_catalog.dart';
 import '../../../core/models/stage.dart';
 import '../../../core/models/stage_element.dart';
 import '../../../core/services/stage_pdf_exporter.dart';
-import '../../../core/models/print_camera.dart';
 import '../../stage_library/providers/stages_provider.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
@@ -408,23 +407,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   }
 
   /// Снапшот для PDF: рендер GalleryPainter3D в оффскрин 2000×1250
-  /// с печатной камерой из PrintCamera.fit — не зависит от зума/панорамы
-  /// пользователя и всегда показывает все элементы стейджа.
+  /// с камерой по умолчанию — перспективный вид с линии огня,
+  /// независимый от зума и панорамы пользователя.
   Future<Uint8List> _renderPrintSnapshot() async {
     const width = 2000;
     const height = 1250;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    final camera = PrintCamera.fit(
-      elements: _stage.elements,
-      width: width.toDouble(),
-      height: height.toDouble(),
-    );
     GalleryPainter3D(
       elements: _stage.elements,
       selectedId: null,
-      cameraScale: camera.scale,
-      cameraOffset: camera.offset,
+      cameraScale: 1.0,
+      cameraOffset: Offset.zero,
     ).paint(canvas, Size(width.toDouble(), height.toDouble()));
     final picture = recorder.endRecording();
     final image = await picture.toImage(width, height);
