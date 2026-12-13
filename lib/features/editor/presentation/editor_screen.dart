@@ -3209,64 +3209,79 @@ class GalleryPainter3D extends CustomPainter {
     final tBr = world(halfW, -depth, h);
 
     final frame = Paint()
-      ..color = const Color(0xFFD6DCE5).withValues(alpha: 0.30)
+      ..color = const Color(0xFF2B2F34)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(0.05 * p.widthScale(y), 1.6);
-    final glass = Paint()..color = const Color(0xFFD6DCE5).withValues(alpha: 0.14);
+      ..strokeWidth = math.max(0.035 * p.widthScale(y), 1.1);
 
-    // Грани с центроидной глубиной: дальше — рисуем раньше.
-    final faces = <(double, Path)>[
+    // Камера в мировых координатах (см. _Perspective): x=0, y=depth.
+    const camX = 0.0;
+    final camY = p.depth;
+
+    (double, double) rotNormal(double nx, double ny) =>
+        (nx * cosR - ny * sinR, nx * sinR + ny * cosR);
+
+    bool facesCamera((double, double) n, double lx, double ly) {
+      final cx = x + (lx * cosR - ly * sinR);
+      final cy = y + (lx * sinR + ly * cosR);
+      return n.$1 * (camX - cx) + n.$2 * (camY - cy) > 0;
+    }
+
+    Path quad(Offset a, Offset b, Offset c, Offset d) => Path()
+      ..moveTo(a.dx, a.dy)
+      ..lineTo(b.dx, b.dy)
+      ..lineTo(c.dx, c.dy)
+      ..lineTo(d.dx, d.dy)
+      ..close();
+
+    Color shade(double k) => Color.fromARGB(
+          255,
+          (0xD6 * k).round(),
+          (0xDC * k).round(),
+          (0xE5 * k).round(),
+        );
+
+    // (нормаль, локальный центр, затенение, путь) вертикальных граней.
+    final walls = <((double, double), (double, double), double, Path)>[
       (
-        p.dOf(y + depth),
-        Path()
-          ..moveTo(bFl.dx, bFl.dy)
-          ..lineTo(bFr.dx, bFr.dy)
-          ..lineTo(tFr.dx, tFr.dy)
-          ..lineTo(tFl.dx, tFl.dy)
-          ..close(),
+        rotNormal(0, 1),
+        (0, depth),
+        0.97,
+        quad(bFl, bFr, tFr, tFl),
       ),
       (
-        p.dOf(y - depth),
-        Path()
-          ..moveTo(bBl.dx, bBl.dy)
-          ..lineTo(bBr.dx, bBr.dy)
-          ..lineTo(tBr.dx, tBr.dy)
-          ..lineTo(tBl.dx, tBl.dy)
-          ..close(),
+        rotNormal(0, -1),
+        (0, -depth),
+        0.68,
+        quad(bBl, bBr, tBr, tBl),
       ),
       (
-        p.dOf(x + halfW * cosR.abs() + depth * sinR.abs()),
-        Path()
-          ..moveTo(bFr.dx, bFr.dy)
-          ..lineTo(bBr.dx, bBr.dy)
-          ..lineTo(tBr.dx, tBr.dy)
-          ..lineTo(tFr.dx, tFr.dy)
-          ..close(),
+        rotNormal(1, 0),
+        (halfW, 0),
+        0.80,
+        quad(bFr, bBr, tBr, tFr),
       ),
       (
-        p.dOf(x - halfW * cosR.abs() - depth * sinR.abs()),
-        Path()
-          ..moveTo(bFl.dx, bFl.dy)
-          ..lineTo(bBl.dx, bBl.dy)
-          ..lineTo(tBl.dx, tBl.dy)
-          ..lineTo(tFl.dx, tFl.dy)
-          ..close(),
-      ),
-      (
-        p.dOf(y),
-        Path()
-          ..moveTo(tFl.dx, tFl.dy)
-          ..lineTo(tFr.dx, tFr.dy)
-          ..lineTo(tBr.dx, tBr.dy)
-          ..lineTo(tBl.dx, tBl.dy)
-          ..close(),
+        rotNormal(-1, 0),
+        (-halfW, 0),
+        0.74,
+        quad(bFl, bBl, tBl, tFl),
       ),
     ];
-    faces.sort((a, b) => b.$1.compareTo(a.$1));
-    for (final face in faces) {
-      canvas.drawPath(face.$2, glass);
-      canvas.drawPath(face.$2, frame);
+
+    // Непрозрачные грани с отсечением невидимых: при повороте «вперёд»
+    // видна длинная боковая грань, а не стеклянный силуэт.
+    for (final wall in walls) {
+      if (!facesCamera(wall.$1, wall.$2.$1, wall.$2.$2)) {
+        continue;
+      }
+      canvas.drawPath(wall.$4, Paint()..color = shade(wall.$3));
+      canvas.drawPath(wall.$4, frame);
     }
+
+    // Верхняя крышка видна всегда: камера выше препятствий.
+    final top = quad(tFl, tFr, tBr, tBl);
+    canvas.drawPath(top, Paint()..color = shade(1.0));
+    canvas.drawPath(top, frame);
 
     // След на полу.
     final foot = Path()
@@ -3278,7 +3293,7 @@ class GalleryPainter3D extends CustomPainter {
     canvas.drawPath(
       foot,
       Paint()
-        ..color = const Color(0xFFD6DCE5).withValues(alpha: 0.10)
+        ..color = const Color(0xFF39404A).withValues(alpha: 0.35)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
@@ -3325,39 +3340,62 @@ class GalleryPainter3D extends CustomPainter {
 
     final plank = Paint()..color = const Color(0xFFC9A66B);
     final plankDark = Paint()..color = const Color(0xFF9A7C48);
+    final plankBack = Paint()..color = const Color(0xB48A6A42);
     final nPlanks = 4;
     final plankH = h / nPlanks;
     final gap = plankH * 0.12;
-    for (var i = 0; i < nPlanks; i++) {
-      final z0 = i * plankH + gap / 2;
-      final z1 = (i + 1) * plankH - gap / 2;
-      final a = world(-halfW, depth, z0);
-      final b = world(halfW, depth, z0);
-      final c = world(halfW, depth, z1);
-      final d = world(-halfW, depth, z1);
+
+    // Камера в мировых координатах (см. _Perspective).
+    final camY = p.depth;
+    // Торец sign*halfW виден, если его нормаль повёрнута к камере:
+    // sign*(sinR*(camY - y) - cosR*x - halfW) > 0.
+    final sideSign = sinR >= 0 ? 1.0 : -1.0;
+    final sideVisible =
+        sideSign * (sinR * (camY - y) - cosR * x - halfW) > 0;
+    final frontVisible = sinR <= 0;
+
+    void plankRow(double sy, Paint color, double z0, double z1) {
+      final a = world(-halfW, sy, z0);
+      final b = world(halfW, sy, z0);
+      final c = world(halfW, sy, z1);
+      final d = world(-halfW, sy, z1);
       final face = Path()
         ..moveTo(a.dx, a.dy)
         ..lineTo(b.dx, b.dy)
         ..lineTo(c.dx, c.dy)
         ..lineTo(d.dx, d.dy)
         ..close();
-      canvas.drawPath(face, plank);
+      canvas.drawPath(face, color);
       canvas.drawPath(face, outline);
     }
 
-    // Боковые и задняя рёбра для объёма при повороте.
-    final sideA = world(halfW, depth, 0);
-    final sideB = world(halfW, -depth, 0);
-    final sideC = world(halfW, -depth, h);
-    final sideD = world(halfW, depth, h);
-    final sidePath = Path()
-      ..moveTo(sideA.dx, sideA.dy)
-      ..lineTo(sideB.dx, sideB.dy)
-      ..lineTo(sideC.dx, sideC.dy)
-      ..lineTo(sideD.dx, sideD.dy)
-      ..close();
-    canvas.drawPath(sidePath, plankDark);
-    canvas.drawPath(sidePath, outline);
+    void sideFace(double lx, Paint color) {
+      final a = world(lx, -depth, 0);
+      final b = world(lx, depth, 0);
+      final c = world(lx, depth, h);
+      final d = world(lx, -depth, h);
+      final face = Path()
+        ..moveTo(a.dx, a.dy)
+        ..lineTo(b.dx, b.dy)
+        ..lineTo(c.dx, c.dy)
+        ..lineTo(d.dx, d.dy)
+        ..close();
+      canvas.drawPath(face, color);
+      canvas.drawPath(face, outline);
+    }
+
+    for (var i = 0; i < nPlanks; i++) {
+      final z0 = i * plankH + gap / 2;
+      final z1 = (i + 1) * plankH - gap / 2;
+      if (frontVisible) {
+        plankRow(depth, plank, z0, z1);
+      } else {
+        plankRow(-depth, plankBack, z0, z1);
+      }
+    }
+
+    // Боковая грань: рисуем только повёрнутую к камере.
+    sideFace(sideVisible ? halfW : -halfW, plankDark);
 
     final legDepth = depth * 2.2;
     for (final t in <double>[-0.36, 0.0, 0.36]) {
