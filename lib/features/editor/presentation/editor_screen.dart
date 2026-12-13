@@ -48,20 +48,111 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   Offset _cameraStartFocal = Offset.zero;
   Offset _cameraStartOffset = Offset.zero;
   bool _cameraFitPending = true;
+  double _poseTiltDeg = 0;
+  double _poseCamHeight = _Perspective.referenceCamHeight;
+  double? _poseCamY;
+  double _poseCamX = 0;
+  double _poseYawDeg = 0;
+  double? _poseFocal;
+  double? _posePrincipal;
+  Size? _poseSize;
 
+  _Perspective _perspectiveFor(Size size) => _Perspective(
+        size,
+        scale: _cameraScale,
+        offset: _cameraOffset,
+        camHeight: _poseCamHeight,
+        tiltDeg: _poseTiltDeg,
+        cameraY: _poseCamY,
+        camX: _poseCamX,
+        yawDeg: _poseYawDeg,
+        focal: _poseFocal,
+        principalY: _posePrincipal,
+      );
+
+  /// Ракурс по умолчанию — тот же, что в PDF: дрон из левого переднего
+  /// угла по диагонали галереи, наклон ~30° вниз. Мишени расставляются
+  /// прямо в этом виде.
   void _fitCameraToGallery(Size size) {
-    final probe = _Perspective(size);
-    final widthAtFar = probe.widthPx(
-      _Perspective.stageHalfWidth * 2 * 1.13,
-      probe.dOf(_Perspective.farY),
+    final bounds = GalleryBounds.of(_stage.elements);
+    final pose = PrintCamera.printTilt(
+      elements: _stage.elements,
+      bounds: bounds,
     );
-    final scale = widthAtFar / math.max(size.width, 1);
-    _cameraScale = scale.clamp(0.1, 4.0);
-    _cameraOffset = Offset(
-      size.width / 2 * (1 - _cameraScale),
-      0,
+    final camHeight = PrintCamera.camHeight * PrintCamera.lift;
+    final frame = PrintCamera.frame(
+      bounds: bounds,
+      standoff: pose.standoff,
+      camHeight: camHeight,
+      tiltDeg: pose.tiltDeg,
+      camX: pose.camX,
+      yawDeg: pose.yawDeg,
+      width: size.width,
+      height: size.height,
     );
+    _poseTiltDeg = pose.tiltDeg;
+    _poseCamHeight = camHeight;
+    _poseCamY = bounds.nearEdge + pose.standoff;
+    _poseCamX = pose.camX;
+    _poseYawDeg = pose.yawDeg;
+    _poseFocal = frame.focal;
+    _posePrincipal = frame.principal;
+    _poseSize = size;
+    _cameraScale = 1.0;
+    _cameraOffset = Offset.zero;
     _cameraFitPending = false;
+  }
+
+  /// Пересчёт оптики под новый размер канваса: поза камеры и пользователь
+  /// зум сохраняются, точка пола в центре кадра остаётся на месте.
+  void _updatePoseOptics(Size size) {
+    final oldFocal = _poseFocal;
+    final oldPrincipal = _posePrincipal;
+    final p = _perspectiveFor(size);
+    final anchor = p.floorFromScreen(
+      Offset(size.width / 2, size.height / 2),
+    );
+    final bounds = GalleryBounds.of(_stage.elements);
+    final frame = PrintCamera.frame(
+      bounds: bounds,
+      standoff: _poseCamY! - bounds.nearEdge,
+      camHeight: _poseCamHeight,
+      tiltDeg: _poseTiltDeg,
+      camX: _poseCamX,
+      yawDeg: _poseYawDeg,
+      width: size.width,
+      height: size.height,
+    );
+    _poseFocal = frame.focal;
+    _posePrincipal = frame.principal;
+    _poseSize = size;
+    if (anchor != null) {
+      final base = _Perspective(
+        size,
+        camHeight: _poseCamHeight,
+        tiltDeg: _poseTiltDeg,
+        cameraY: _poseCamY,
+        camX: _poseCamX,
+        yawDeg: _poseYawDeg,
+        focal: _poseFocal,
+        principalY: _posePrincipal,
+      ).floorPoint(anchor.$1, anchor.$2);
+      _cameraOffset += Offset(
+        size.width / 2 - (base.dx * _cameraScale + _cameraOffset.dx),
+        size.height / 2 - (base.dy * _cameraScale + _cameraOffset.dy),
+      );
+    } else if (oldFocal != null && oldPrincipal != null) {
+      // Якорь вне пола (смотрим в небо): сохраняем масштаб по высоте.
+      final k = _poseFocal! / oldFocal;
+      _cameraScale *= k;
+      _cameraOffset = Offset(
+        size.width / 2 * (1 - k) + _cameraOffset.dx * k,
+        size.height / 2 * (1 - k) + _cameraOffset.dy * k,
+      );
+    } else {
+      _cameraScale = 1.0;
+      _cameraOffset = Offset.zero;
+    }
   }
 
   @override
@@ -523,6 +614,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       standoff: tilt.standoff,
       camHeight: camHeight,
       tiltDeg: tilt.tiltDeg,
+      camX: tilt.camX,
+      yawDeg: tilt.yawDeg,
     );
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
@@ -531,11 +624,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       selectedId: null,
       cameraScale: 1.0,
       cameraOffset: Offset.zero,
-      cameraDepth: 0,
+      cameraDepth: tilt.standoff,
       cameraHeight: camHeight,
       fitBounds: bounds,
       cameraTilt: tilt.tiltDeg,
       cameraY: bounds.nearEdge + tilt.standoff,
+      cameraCamX: tilt.camX,
+      cameraYawDeg: tilt.yawDeg,
       cameraFocal: frame.focal,
       cameraPrincipalY: frame.principal,
     ).paint(canvas, Size(width.toDouble(), height.toDouble()));
@@ -640,7 +735,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     candidates.sort((a, b) => b.position.dy.compareTo(a.position.dy));
     for (final element in candidates) {
       final spec = element.type;
-      final d = p.dOf(element.position.dy);
+      final d = p.depthAt(element.position.dx, element.position.dy);
       final base = p.floorPoint(element.position.dx, element.position.dy);
       if (spec.archetype == PropArchetype.floorLine) {
         final rot = element.rotation * math.pi / 180;
@@ -735,7 +830,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   void _onTapUp(Offset local, Size size) {
     _canvasFocus.requestFocus();
-    final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
+    final p = _perspectiveFor(size);
     if (_eraserMode) {
       _eraseAt(p, local);
       return;
@@ -936,19 +1031,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   void _onPanStart(Offset local, Size size) {
     if (_eraserMode) {
-      final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
+      final p = _perspectiveFor(size);
       _eraseAt(p, local);
       return;
     }
     if (_armedTool != null &&
         _armedTool!.archetype == PropArchetype.floorLine) {
-      final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
+      final p = _perspectiveFor(size);
       _drawStart = p.floorFromScreen(local);
       _drawCurrent = _drawStart;
       setState(() {});
       return;
     }
-    final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
+    final p = _perspectiveFor(size);
     final hit = _pointerDownHit ?? _hitTestElement(p, local);
     _pointerDownHit = null;
     setState(() {
@@ -965,7 +1060,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   void _onPanUpdate(Offset local, Size size) {
     if (_eraserMode) {
-      final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
+      final p = _perspectiveFor(size);
       _eraseAt(p, local);
       return;
     }
@@ -974,7 +1069,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       if (_drawStart == null) {
         return;
       }
-      final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
+      final p = _perspectiveFor(size);
       setState(() => _drawCurrent = p.floorFromScreen(local) ?? _drawCurrent);
       return;
     }
@@ -986,22 +1081,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     if (element == null) {
       return;
     }
-    final p = _Perspective(size, scale: _cameraScale, offset: _cameraOffset);
-    final deltaU = _lastDelta / _cameraScale;
-    final dRaw = p.dOf(_dragRawPos.dy);
-    final baseY = p.screenYFromD(dRaw);
-    final newBaseY = baseY + deltaU.dy;
-    final dy = newBaseY - p.horizonY;
-    double newY = _dragRawPos.dy;
-    if (dy > 1) {
-      final newD = p.kv * p.camHeight / dy;
-      newY = (_Perspective.camDepth - newD).clamp(0.0, _Perspective.nearY);
+    final p = _perspectiveFor(size);
+    // Драг: точка пола под пальцем движется вместе с ним, элемент
+    // смещается на ту же дельту в метрах (работает при любом ракурсе).
+    final grab = p.floorFromScreen(local - _lastDelta);
+    final drop = p.floorFromScreen(local);
+    Offset next = _dragRawPos;
+    if (grab != null && drop != null) {
+      next = Offset(
+        _dragRawPos.dx + (drop.$1 - grab.$1),
+        _dragRawPos.dy + (drop.$2 - grab.$2),
+      );
     }
-    final newX = (_dragRawPos.dx + deltaU.dx * dRaw / p.kx).clamp(
-      -_Perspective.stageHalfWidth,
-      _Perspective.stageHalfWidth,
+    _dragRawPos = Offset(
+      next.dx.clamp(-_Perspective.stageHalfWidth, _Perspective.stageHalfWidth),
+      next.dy.clamp(0.0, _Perspective.nearY),
     );
-    _dragRawPos = Offset(newX, newY);
     _updateElement(
       element.copyWith(
         position: _clampToGallery(
@@ -1420,6 +1515,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         }
         setState(() => _fitCameraToGallery(size!));
       });
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        final renderObject =
+            _canvasKey.currentContext?.findRenderObject();
+        Size? size;
+        if (renderObject is RenderCustomPaint) {
+          size = renderObject.size;
+        }
+        if (size == null || size.isEmpty || size == _poseSize) {
+          return;
+        }
+        setState(() => _updatePoseOptics(size!));
+      });
     }
     return Scaffold(
       appBar: AppBar(
@@ -1540,12 +1651,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                   children: <Widget>[
                     Listener(
                   onPointerDown: (PointerDownEvent event) {
-                    final p = _Perspective(
-                      size,
-                      scale: _cameraScale,
-                      offset: _cameraOffset,
+                    _pointerDownHit = _hitTestElement(
+                      _perspectiveFor(size),
+                      event.localPosition,
                     );
-                    _pointerDownHit = _hitTestElement(p, event.localPosition);
                   },
                   onPointerSignal: (PointerSignalEvent event) {
                     if (event is PointerScrollEvent) {
@@ -1618,6 +1727,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                   _exporting ? null : _drawStart,
                               previewEnd:
                                   _exporting ? null : _drawCurrent,
+                              cameraHeight: _poseCamHeight,
+                              cameraTilt: _poseTiltDeg,
+                              cameraY: _poseCamY,
+                              cameraCamX: _poseCamX,
+                              cameraYawDeg: _poseYawDeg,
+                              cameraFocal: _poseFocal,
+                              cameraPrincipalY: _posePrincipal,
                             ),
                           ),
                         ),
@@ -1680,6 +1796,8 @@ class _Perspective {
     this.camHeight = referenceCamHeight,
     this.tiltDeg = 0,
     this.cameraY,
+    this.camX = 0,
+    this.yawDeg = 0,
     this.focal,
     this.principalY,
   });
@@ -1703,6 +1821,12 @@ class _Perspective {
   /// Позиция камеры по y (метры). null — на глубине фокуса (редактор).
   final double? cameraY;
 
+  /// Позиция камеры по x (метры): дрон стоит в левом углу, не на оси.
+  final double camX;
+
+  /// Рысканье камеры (градусы, + = поворот взгляда вправо).
+  final double yawDeg;
+
   /// Фокусное и главная точка для дрона: screenY = principalY + focal·v/d.
   /// null — калибровка уровня глаз (horizonY + kv·v/d).
   final double? focal;
@@ -1722,18 +1846,25 @@ class _Perspective {
   /// Позиция камеры по y: явная для «дрона», иначе старая модель.
   double get _camY => cameraY ?? depth;
 
-  /// Наклон вниз, радианы; проекции на оси взгляда.
+  /// Наклон вниз и рысканье, радианы.
   double get _tilt => tiltDeg * math.pi / 180;
   double get _sinT => math.sin(_tilt);
   double get _cosT => math.cos(_tilt);
+  double get _yaw => yawDeg * math.pi / 180;
+  double get _sinW => math.sin(_yaw);
+  double get _cosW => math.cos(_yaw);
 
-  /// Глубина (вдоль взгляда) и смещение ниже оси взгляда для точки (y, z)
-  /// относительно камеры. d>0 — перед камерой, v>0 — ниже оси (ниже
-  /// горизонта на экране).
-  (double, double) _view(double y, double z) {
-    final dy = _camY - y;
-    final vz = z - camHeight;
-    return (dy * _cosT - vz * _sinT, -dy * _sinT - vz * _cosT);
+  /// (d, v, u) точки мира (x, y, z) в системе взгляда: d — вдоль взгляда
+  /// (d>0 — перед камерой), v — ниже оси взгляда (вниз на экране),
+  /// u — вправо от оси. Рысканье поворачивает мир вокруг камеры.
+  (double, double, double) _view(double x, double y, double z) {
+    final wx = x - camX;
+    final wy = _camY - y;
+    final fw = wx * _sinW + wy * _cosW;
+    final u = wx * _cosW - wy * _sinW;
+    final d = fw * _cosT - (z - camHeight) * _sinT;
+    final v = -fw * _sinT - (z - camHeight) * _cosT;
+    return (d, v, u);
   }
 
   /// Фокусное: у дрона задаётся явно, иначе калибровка уровня глаз —
@@ -1745,35 +1876,42 @@ class _Perspective {
   double get _principal =>
       principalY ?? horizonY;
 
-  double dOf(double y) => depth - y;
-
-  double screenYFromD(double d) => _principal + kv * camHeight / d;
+  /// Глубина вдоль взгляда для точки пола (ширина/высота в пикселях).
+  double depthAt(double x, double y) => _view(x, y, 0).$1;
 
   Offset floorPoint(double x, double y) {
-    final (d, v) = _view(y, 0);
+    final (d, v, u) = _view(x, y, 0);
     final py = _principal + kv * v / d;
-    final base = Offset(size.width / 2 + kx * x / d, py);
-    return Offset(base.dx * scale + offset.dx, base.dy * scale + offset.dy);
+    final px = size.width / 2 + kx * u / d;
+    return Offset(px * scale + offset.dx, py * scale + offset.dy);
   }
 
+  /// Обратная задача: точка пола под экранным пикселем. Луч из камеры
+  /// через пиксель (u, v) в системе взгляда разворачивается в мир.
   (double, double)? floorFromScreen(Offset point) {
-    if (tiltDeg != 0) {
-      return null;
-    }
     final p = Offset(
       (point.dx - offset.dx) / scale,
       (point.dy - offset.dy) / scale,
     );
-    final dy = p.dy - horizonY;
-    if (dy <= 1) {
+    final u = (p.dx - size.width / 2) / kv;
+    final r = (p.dy - _principal) / kv;
+    if (r <= 0.0005) {
       return null;
     }
-    final d = kv * camHeight / dy;
-    final y = depth - d;
+    // Луч (u, 1, r) в системе взгляда → мировое направление.
+    final fw = _cosT - r * _sinT;
+    final dz = _sinT + r * _cosT;
+    final wx = u * _cosW + fw * _sinW;
+    final wy = -u * _sinW + fw * _cosW;
+    if (dz <= 1e-9) {
+      return null;
+    }
+    final t = camHeight / dz;
+    final x = camX + wx * t;
+    final y = _camY - wy * t;
     if (y < 0 || y > nearY) {
       return null;
     }
-    final x = (p.dx - size.width / 2) * d / kx;
     if (x < -stageHalfWidth || x > stageHalfWidth) {
       return null;
     }
@@ -1787,19 +1925,19 @@ class _Perspective {
   /// Экранная позиция точки, стоящей на полу в (x, y) на высоте z метров.
   /// Честная перспектива: наклонная камера (дрон) либо уровень глаз.
   Offset pointAt(double x, double y, double z) {
-    final (d, v) = _view(y, z);
-    final px = size.width / 2 + kx * x / d;
+    final (d, v, u) = _view(x, y, z);
+    final px = size.width / 2 + kx * u / d;
     final py = _principal + kv * v / d;
     return Offset(px * scale + offset.dx, py * scale + offset.dy);
   }
 
-  /// Высота в пикселях отрезка [z; z+meters] на глубине y.
+  /// Высота в пикселях отрезка [z; z+meters] на глубине y (по центру).
   double heightPxAt(double meters, double y, double z) {
-    final d = dOf(y);
+    final d = _view(0, y, z).$1;
     return (kv * meters / d) * scale;
   }
 
-  double widthScale(double y) => kx / dOf(y) * scale;
+  double widthScale(double y) => kx / _view(0, y, camHeight).$1 * scale;
 
   /// 8 углов параллелепипеда (широта x, глубина y, высота z) в экранных координатах.
   /// Порядок: 4 нижних (fl, fr, bl, br), 4 верхних (fl, fr, bl, br).
@@ -1836,6 +1974,8 @@ class GalleryPainter3D extends CustomPainter {
     this.previewEnd,
     this.cameraTilt = 0,
     this.cameraY,
+    this.cameraCamX = 0,
+    this.cameraYawDeg = 0,
     this.cameraFocal,
     this.cameraPrincipalY,
   });
@@ -1865,6 +2005,10 @@ class GalleryPainter3D extends CustomPainter {
   /// Позиция камеры по y: standoff за ближней кромкой галереи.
   final double? cameraY;
 
+  /// Позиция камеры по x и рысканье: дрон в левом переднем углу.
+  final double cameraCamX;
+  final double cameraYawDeg;
+
   /// Фокусное и главная точка печатной проекции (PrintCamera.frame).
   final double? cameraFocal;
   final double? cameraPrincipalY;
@@ -1883,6 +2027,22 @@ class GalleryPainter3D extends CustomPainter {
   double get _nearDrawY =>
       fitBounds == null ? cameraDepth - 2.0 : _bounds.nearEdge;
 
+  /// Точка пола (x, y) в пикселях кадра для текущей позы камеры —
+  /// используется тестами для тапов и проверки вписывания галереи.
+  Offset floorToScreen(double x, double y, Size size) => _Perspective(
+        size,
+        scale: cameraScale,
+        offset: cameraOffset,
+        depth: cameraDepth,
+        camHeight: cameraHeight,
+        tiltDeg: cameraTilt,
+        cameraY: cameraY,
+        camX: cameraCamX,
+        yawDeg: cameraYawDeg,
+        focal: cameraFocal,
+        principalY: cameraPrincipalY,
+      ).floorPoint(x, y);
+
   @override
   void paint(Canvas canvas, Size size) {
     final p = _Perspective(
@@ -1893,6 +2053,8 @@ class GalleryPainter3D extends CustomPainter {
       camHeight: cameraHeight,
       tiltDeg: cameraTilt,
       cameraY: cameraY,
+      camX: cameraCamX,
+      yawDeg: cameraYawDeg,
       focal: cameraFocal,
       principalY: cameraPrincipalY,
     );
@@ -2141,7 +2303,7 @@ class GalleryPainter3D extends CustomPainter {
   void _drawElement(Canvas canvas, _Perspective p, StageElement element) {
     final isSelected = element.id == selectedId;
     final spec = element.type;
-    final d = p.dOf(element.position.dy);
+    final d = p.depthAt(element.position.dx, element.position.dy);
     final base = p.floorPoint(element.position.dx, element.position.dy);
 
     if (spec.archetype == PropArchetype.floorLine) {
@@ -3309,9 +3471,9 @@ class GalleryPainter3D extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = math.max(0.035 * p.widthScale(y), 1.1);
 
-    // Камера в мировых координатах (см. _Perspective): x=0, y=depth.
-    const camX = 0.0;
-    final camY = p.depth;
+    // Камера в мировых координатах (см. _Perspective).
+    final camX = p.camX;
+    final camY = p.cameraY ?? p.depth;
 
     (double, double) rotNormal(double nx, double ny) =>
         (nx * cosR - ny * sinR, nx * sinR + ny * cosR);
@@ -3448,13 +3610,12 @@ class GalleryPainter3D extends CustomPainter {
     final gap = plankH * 0.12;
 
     // Камера в мировых координатах (см. _Perspective).
-    final camY = p.depth;
-    // Торец sign*halfW виден, если его нормаль повёрнута к камере:
-    // sign*(sinR*(camY - y) - cosR*x - halfW) > 0.
-    final sideSign = sinR >= 0 ? 1.0 : -1.0;
-    final sideVisible =
-        sideSign * (sinR * (camY - y) - cosR * x - halfW) > 0;
-    final frontVisible = sinR <= 0;
+    final camX = p.camX;
+    final camY = p.cameraY ?? p.depth;
+    // Торец sign*halfW и фронт видны, если их нормаль повёрнута к камере.
+    final sideDot = cosR * (camX - x) + sinR * (camY - y);
+    final sideVisible = sideDot > 0;
+    final frontVisible = -sinR * (camX - x) + cosR * (camY - y) > 0;
 
     void plankRow(double sy, Paint color, double z0, double z1) {
       final a = world(-halfW, sy, z0);

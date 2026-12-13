@@ -26,11 +26,6 @@ RenderCustomPaint _canvasRender(WidgetTester tester) =>
 List<StageElement> _canvasElements(WidgetTester tester) =>
     (_canvasRender(tester).painter as dynamic).elements as List<StageElement>;
 
-double _cameraScale(WidgetTester tester) =>
-    (_canvasRender(tester).painter as dynamic).cameraScale as double;
-
-Offset _cameraOffset(WidgetTester tester) =>
-    (_canvasRender(tester).painter as dynamic).cameraOffset as Offset;
 
 Future<void> _placeStandart(WidgetTester tester) async {
   await tester.tap(find.text('Создать'));
@@ -56,17 +51,9 @@ Offset _canvasOrigin(WidgetTester tester) =>
     tester.getTopLeft(find.byKey(_canvasKey));
 
 Offset _floorPointToCanvas(WidgetTester tester, double x, double y) {
-  final size = _canvasRender(tester).size;
-  final scale = _cameraScale(tester);
-  final offset = _cameraOffset(tester);
-  final horizon = size.height * 0.14;
-  final kv = (size.height * 0.96 - horizon) * 2 / 1.7;
-  final d = 52 - y;
-  final base = Offset(
-    size.width / 2 + kv * x / d,
-    horizon + kv * 1.7 / d,
-  );
-  return Offset(base.dx * scale + offset.dx, base.dy * scale + offset.dy);
+  final render = _canvasRender(tester);
+  final painter = render.painter as dynamic;
+  return painter.floorToScreen(x, y, render.size) as Offset;
 }
 
 Offset _elementBase(WidgetTester tester, StageElement element) =>
@@ -171,10 +158,12 @@ void main() {
     await tester.tap(removeIcons.first);
     await tester.pumpAndSettle();
     expect(_canvasElements(tester).single.width, moreOrLessEquals(0.45, epsilon: 0.0001));
-    expect(_cameraScale(tester), isNot(equals(1.0)));
     await tester.tap(removeIcons.first);
     await tester.pumpAndSettle();
     expect(_canvasElements(tester).single.width, moreOrLessEquals(0.40, epsilon: 0.0001));
+    // Ракурс-«дрон» не сбрасывается при действиях панели выделения.
+    final tiltNow = (_canvasRender(tester).painter as dynamic).cameraTilt as double;
+    expect(tiltNow, greaterThan(0.0));
 
     await tester.tap(addIcons.last);
     await tester.pumpAndSettle();
@@ -193,25 +182,23 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pumpAndSettle();
 
+    final painter = _canvasRender(tester).painter as dynamic;
     final size = _canvasRender(tester).size;
-    final scale = _cameraScale(tester);
-    final offset = _cameraOffset(tester);
 
-    expect(scale, lessThan(1.0));
-
-    final horizon = size.height * 0.14;
-    final kv = (size.height * 0.96 - horizon) * 2 / 1.7;
-    final d = 52 - 38.75;
-    final farLeft = Offset(
-      (size.width / 2 + kv * (-6 * 1.13) / d) * scale + offset.dx,
-      0,
-    );
-    expect(farLeft.dx, greaterThanOrEqualTo(0.0));
-    final farRight = Offset(
-      (size.width / 2 + kv * (6 * 1.13) / d) * scale + offset.dx,
-      0,
-    );
-    expect(farRight.dx, lessThanOrEqualTo(size.width));
+    // Вписывание: весь пол галереи (от линии огня до дальнего вала)
+    // лежит внутри кадра при стартовом ракурсе-«дроне».
+    for (final (x, y) in <(double, double)>[
+      (-6.0, 38.75),
+      (6.0, 38.75),
+      (-6.0, 50.0),
+      (6.0, 50.0),
+    ]) {
+      final pt = painter.floorToScreen(x, y, size) as Offset;
+      expect(pt.dx, greaterThanOrEqualTo(0.0), reason: 'x=$x y=$y');
+      expect(pt.dx, lessThanOrEqualTo(size.width), reason: 'x=$x y=$y');
+      expect(pt.dy, greaterThanOrEqualTo(0.0), reason: 'x=$x y=$y');
+      expect(pt.dy, lessThanOrEqualTo(size.height), reason: 'x=$x y=$y');
+    }
   });
 
   testWidgets('Стрелки клавиатуры двигают выделенную мишень',
@@ -220,7 +207,8 @@ void main() {
     await tester.pumpAndSettle();
     await _placeStandart(tester);
     final origin = _canvasOrigin(tester);
-    await tester.tapAt(origin + _floorPointToCanvas(tester, 0, 45));
+    final tapPt = origin + _floorPointToCanvas(tester, 0, 45);
+    await tester.tapAt(tapPt);
     await tester.pumpAndSettle();
     expect(_canvasElements(tester), hasLength(1));
 

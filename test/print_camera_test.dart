@@ -1,58 +1,159 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_ipsc_designer_app/core/models/print_camera.dart';
-import 'package:mobile_ipsc_designer_app/core/models/prop_catalog.dart';
 import 'package:mobile_ipsc_designer_app/core/models/stage_element.dart';
 
-double depthExtentOf(StageElement e) {
-  switch (e.type.archetype) {
-    case PropArchetype.stageFrame:
-    case PropArchetype.floorDisc:
-      return e.height / 2;
-    case PropArchetype.floorLine:
-      return e.width / 2;
-    case PropArchetype.billboard:
-      return 0.35;
-  }
+/// Экранная точка пола (x, y) для дрона с заданной позой и кадром —
+/// зеркально повторяет проекцию _Perspective/GalleryPainter3D.
+Offset projectFloor({
+  required GalleryBounds bounds,
+  required double standoff,
+  required double camHeight,
+  required double tiltDeg,
+  required double camX,
+  required double yawDeg,
+  required double focal,
+  required double principal,
+  required double x,
+  required double y,
+  double width = PrintCamera.defaultWidth,
+}) {
+  final t = tiltDeg * math.pi / 180;
+  final yaw = yawDeg * math.pi / 180;
+  final camY = bounds.nearEdge + standoff;
+  final wx = x - camX;
+  final wy = camY - y;
+  final fw = wx * math.sin(yaw) + wy * math.cos(yaw);
+  final u = wx * math.cos(yaw) - wy * math.sin(yaw);
+  final d = fw * math.cos(t) + camHeight * math.sin(t);
+  final v = -fw * math.sin(t) + camHeight * math.cos(t);
+  return Offset(
+    width / 2 + focal * u / d,
+    principal + focal * v / d,
+  );
 }
 
 void main() {
-  test('fitFocus keeps near-edge side element inside frame', () {
-    const w = 2000.0;
-    const h = 1250.0;
+  test('printTilt ставит дрон в левый передний угол с рысканьем', () {
+    final bounds = GalleryBounds.of(const []);
+    final pose = PrintCamera.printTilt(elements: const [], bounds: bounds);
+    expect(pose.camX, lessThan(-bounds.halfWidth));
+    expect(pose.yawDeg, greaterThan(10));
+    expect(pose.tiltDeg, 30.0);
+  });
+
+  test('frame держит крайние точки пола в вертикальных целях', () {
+    final bounds = GalleryBounds.of(const []);
+    final pose = PrintCamera.printTilt(elements: const [], bounds: bounds);
+    final camHeight = PrintCamera.camHeight * PrintCamera.lift;
+    final frame = PrintCamera.frame(
+      bounds: bounds,
+      standoff: pose.standoff,
+      camHeight: camHeight,
+      tiltDeg: pose.tiltDeg,
+      camX: pose.camX,
+      yawDeg: pose.yawDeg,
+    );
+    const h = PrintCamera.defaultHeight;
+    Offset proj(double x, double y) => projectFloor(
+          bounds: bounds,
+          standoff: pose.standoff,
+          camHeight: camHeight,
+          tiltDeg: pose.tiltDeg,
+          camX: pose.camX,
+          yawDeg: pose.yawDeg,
+          focal: frame.focal,
+          principal: frame.principal,
+          x: x,
+          y: y,
+        );
+    // Анкеры калибровки: ближайший к камере угол пола — на 0.96 высоты,
+    // самый высокий (дальний от камеры) — на 0.25.
+    final nearL = proj(-bounds.halfWidth, bounds.nearEdge);
+    final nearR = proj(bounds.halfWidth, bounds.nearEdge);
+    final farL = proj(-bounds.halfWidth, bounds.farEdge);
+    final farR = proj(bounds.halfWidth, bounds.farEdge);
+    final lowest = <double>[nearL.dy, nearR.dy, farL.dy, farR.dy]
+        .reduce(math.max);
+    final highest = <double>[nearL.dy, nearR.dy, farL.dy, farR.dy]
+        .reduce(math.min);
+    expect(lowest, closeTo(h * 0.96, 1.0));
+    expect(highest, lessThanOrEqualTo(h * 0.25 + 1.0));
+  });
+
+  test('все углы пола и попперы влезают в кадр по ширине и высоте', () {
+    const w = PrintCamera.defaultWidth;
+    const h = PrintCamera.defaultHeight;
     final elements = <StageElement>[
-      StageElement(
+      const StageElement(
         id: 'pad',
         type: StageElementType.activatorPad,
         position: Offset(-5.55, 48.5),
         width: 0.175,
         height: 0.125,
       ),
-      StageElement(
+      const StageElement(
         id: 't1',
         type: StageElementType.ipscStandart,
         position: Offset(-4.2, 39.5),
         width: 0.45,
         height: 0.8,
       ),
+      const StageElement(
+        id: 'mp1',
+        type: StageElementType.miniPopper,
+        position: Offset(5.0, 46.0),
+        width: 0.175,
+        height: 0.4,
+      ),
+      const StageElement(
+        id: 'mp2',
+        type: StageElementType.miniPopper,
+        position: Offset(-5.0, 44.0),
+        width: 0.175,
+        height: 0.4,
+      ),
     ];
-    final depth = PrintCamera.fitFocus(
-      elements: elements,
-      width: w,
-      height: h,
+    final bounds = GalleryBounds.of(elements);
+    final pose = PrintCamera.printTilt(elements: elements, bounds: bounds);
+    final camHeight = PrintCamera.camHeight * PrintCamera.lift;
+    final frame = PrintCamera.frame(
+      bounds: bounds,
+      standoff: pose.standoff,
+      camHeight: camHeight,
+      tiltDeg: pose.tiltDeg,
+      camX: pose.camX,
+      yawDeg: pose.yawDeg,
     );
-    expect(depth, greaterThan(PrintCamera.nearY));
+    Offset proj(double x, double y) => projectFloor(
+          bounds: bounds,
+          standoff: pose.standoff,
+          camHeight: camHeight,
+          tiltDeg: pose.tiltDeg,
+          camX: pose.camX,
+          yawDeg: pose.yawDeg,
+          focal: frame.focal,
+          principal: frame.principal,
+          x: x,
+          y: y,
+        );
 
-    final horizonY = h * 0.14;
-    final kv = (h * 0.96 - horizonY) * 2 / PrintCamera.camHeight;
-    for (final e in elements) {
-      final halfSpan = e.position.dx.abs() + e.width / 2 + 0.3;
-      final yNear = e.position.dy + depthExtentOf(e) + 0.3;
-      final d = depth - yNear;
-      final halfAtElement = kv * halfSpan / d;
-      expect(
-        halfAtElement,
-        lessThanOrEqualTo(w / 2 - PrintCamera.margin + 0.5),
-      );
+    for (final (x, y) in <(double, double)>[
+      (-bounds.halfWidth, bounds.farEdge),
+      (bounds.halfWidth, bounds.farEdge),
+      (bounds.halfWidth, bounds.nearEdge),
+      (0, bounds.nearEdge),
+    ]) {
+      final pt = proj(x, y);
+      expect(pt.dx, greaterThanOrEqualTo(PrintCamera.margin - 1.0),
+          reason: 'угол ($x, $y) уехал влево: ${pt.dx}');
+      expect(pt.dx, lessThanOrEqualTo(w - PrintCamera.margin + 1.0),
+          reason: 'угол ($x, $y) уехал вправо: ${pt.dx}');
+      expect(pt.dy, lessThanOrEqualTo(h * 0.98 + 1.0),
+          reason: 'угол ($x, $y) уехал вниз: ${pt.dy}');
+      expect(pt.dy, greaterThanOrEqualTo(h * 0.14 - 1.0),
+          reason: 'угол ($x, $y) уехал вверх: ${pt.dy}');
     }
   });
 
@@ -76,21 +177,16 @@ void main() {
       ),
     ];
     final bounds = GalleryBounds.of(compact);
-    // Границы облегают расстановку и сидят внутри коридора редактора.
     expect(bounds.farEdge, greaterThan(PrintCamera.farY));
     expect(bounds.nearEdge, lessThan(PrintCamera.nearY));
     expect(bounds.halfWidth, lessThan(PrintCamera.stageHalfWidth));
     expect(bounds.nearEdge - bounds.farEdge, lessThan(8));
 
-    final depth = PrintCamera.fitFocus(
-      elements: compact,
-      bounds: bounds,
-    );
-    expect(depth, lessThan(PrintCamera.fitFocus(
-      elements: compact,
-      bounds: GalleryBounds.fallback,
-    )));
-    expect(depth, greaterThan(bounds.nearEdge));
+    final pose = PrintCamera.printTilt(elements: compact, bounds: bounds);
+    final poseFallback =
+        PrintCamera.printTilt(elements: compact, bounds: GalleryBounds.fallback);
+    expect(pose.standoff, lessThan(poseFallback.standoff));
+    expect(pose.standoff, greaterThan(0));
 
     for (final e in compact) {
       final (hx, hy) = GalleryBounds.planExtents(e);

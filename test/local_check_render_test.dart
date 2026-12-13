@@ -141,6 +141,20 @@ void main() {
         width: 0.175,
         height: 0.4,
       ),
+      const StageElement(
+        id: 'mpop3',
+        type: StageElementType.miniPopper,
+        position: Offset(2.0, 41.5),
+        width: 0.175,
+        height: 0.4,
+      ),
+      const StageElement(
+        id: 'mpop4',
+        type: StageElementType.miniPopper,
+        position: Offset(-2.0, 41.0),
+        width: 0.175,
+        height: 0.4,
+      ),
     ];
     const briefing = StageBriefing(
       exerciseCode: 'C4',
@@ -148,7 +162,7 @@ void main() {
       minShots: '16',
       maxPoints: '48',
       scoringHits: '13',
-      targets: 'IPSC Standart 4, IPSC Mini 2, Поппер 3',
+      targets: 'IPSC Standart 4, IPSC Mini 2, Поппер 5',
       weaponPosition: 'Оружие разряжено',
       startPosition: 'Стоя, руки опущены',
       procedure:
@@ -186,6 +200,8 @@ void main() {
         standoff: tilt.standoff,
         camHeight: camHeight,
         tiltDeg: tilt.tiltDeg,
+        camX: tilt.camX,
+        yawDeg: tilt.yawDeg,
       );
       debugPrint('bounds: halfWidth=${bounds.halfWidth} '
           'farEdge=${bounds.farEdge} nearEdge=${bounds.nearEdge}');
@@ -200,11 +216,13 @@ void main() {
         selectedId: null,
         cameraScale: 1.0,
         cameraOffset: ui.Offset.zero,
-        cameraDepth: 0,
+        cameraDepth: tilt.standoff,
         cameraHeight: camHeight,
         fitBounds: bounds,
         cameraTilt: tilt.tiltDeg,
         cameraY: bounds.nearEdge + tilt.standoff,
+        cameraCamX: tilt.camX,
+        cameraYawDeg: tilt.yawDeg,
         cameraFocal: frame.focal,
         cameraPrincipalY: frame.principal,
       ).paint(canvas, ui.Size(w.toDouble(), h.toDouble()));

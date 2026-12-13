@@ -114,51 +114,82 @@ class PrintCamera {
     return focus.clamp(b.nearEdge + 2.0, b.nearEdge + 12.0);
   }
 
-  /// Наклон печатной камеры (пинхол, рысканье нулевое): камера стоит на
-  /// [nearEdge + standoff] по y и высоте camHeight·lift, взгляд под ~30°
-  /// вниз. «Дрон»: сверху-сзади на всю галерею, декорации читаются
-  /// объёмом, как в брифингах Атлима.
-  static ({double standoff, double tiltDeg}) printTilt({
+  /// Поза печатной камеры-«дрона» в левом переднем углу: камера отступает
+  /// за ближнюю кромку на [standoff] и влево за боковой вал, рысканье
+  /// наводит её по диагонали на центр галереи. Наклон вниз ~30°.
+  static ({double standoff, double tiltDeg, double camX, double yawDeg})
+      printTilt({
     required List<StageElement> elements,
     required GalleryBounds bounds,
     double width = defaultWidth,
     double height = defaultHeight,
   }) {
     final standoff = math.max(3.0, (bounds.nearEdge - bounds.farEdge) * 0.5);
-    return (standoff: standoff, tiltDeg: 30.0);
+    final out = standoff * 0.6;
+    final camX = -(bounds.halfWidth + out);
+    final camY = bounds.nearEdge + standoff;
+    final centerY = (bounds.farEdge + bounds.nearEdge) / 2;
+    final yawDeg = math.atan2(-camX, camY - centerY) * 180 / math.pi;
+    return (standoff: standoff, tiltDeg: 30.0, camX: camX, yawDeg: yawDeg);
   }
 
-  /// Кадрирование дрона: фокусное и главная точка проекции, при которых
-  /// ближняя кромка галереи ложится на 0.96 высоты кадра, дальняя — на
-  /// 0.25; при нехватке ширины фокусное ужимается (ближняя кромка
-  /// остаётся прижатой к низу).
+  /// Кадрирование дрона: самая низкая точка пола галереи (ближний к
+  /// камере угол) ложится на 0.96 высоты кадра, самая высокая (дальняя
+  /// кромка) — на 0.25, пока позволяет ширина; при нехватке ширины
+  /// фокусное ужимается по самому крайнему углу (низ остаётся прижат).
   static ({double focal, double principal}) frame({
     required GalleryBounds bounds,
     required double standoff,
     required double camHeight,
     required double tiltDeg,
+    double camX = 0,
+    double yawDeg = 0,
     double width = defaultWidth,
     double height = defaultHeight,
   }) {
     final t = tiltDeg * math.pi / 180;
     final sinT = math.sin(t);
     final cosT = math.cos(t);
+    final yaw = yawDeg * math.pi / 180;
+    final sinW = math.sin(yaw);
+    final cosW = math.cos(yaw);
     final camY = bounds.nearEdge + standoff;
 
-    double rAt(double y) {
-      final dy = camY - y;
-      final d = dy * cosT + camHeight * sinT;
-      final v = -dy * sinT - (-camHeight) * cosT;
-      return v / d;
+    // (d, v, u) точки пола в системе взгляда: d — вдоль взгляда,
+    // v — ниже оси (вниз на экране), u — вбок. Рысканье поворачивает
+    // мир вокруг камеры на -yaw, наклон — на -tilt.
+    (double, double, double) view(double x, double y) {
+      final wx = x - camX;
+      final wy = camY - y;
+      final fw = wx * sinW + wy * cosW;
+      final u = wx * cosW - wy * sinW;
+      final d = fw * cosT + camHeight * sinT;
+      final v = -fw * sinT + camHeight * cosT;
+      return (d, v, u);
     }
 
-    final rNear = rAt(bounds.nearEdge);
-    final rFar = rAt(bounds.farEdge);
-    final kv = height * (0.96 - 0.25) / (rNear - rFar);
-    final dNear = standoff * cosT + camHeight * sinT;
-    final kvWide = (width / 2 - margin) * dNear / (bounds.halfWidth + 0.3);
+    final floorSamples = <(double, double)>[
+      (0, bounds.nearEdge),
+      (-bounds.halfWidth, bounds.nearEdge),
+      (bounds.halfWidth, bounds.nearEdge),
+      (0, bounds.farEdge),
+      (-bounds.halfWidth, bounds.farEdge),
+      (bounds.halfWidth, bounds.farEdge),
+    ];
+    var rLow = -double.infinity;
+    var rHigh = double.infinity;
+    var maxUD = 0.0;
+    for (final (x, y) in floorSamples) {
+      final (d, v, u) = view(x, y);
+      final r = v / d;
+      rLow = math.max(rLow, r);
+      rHigh = math.min(rHigh, r);
+      maxUD = math.max(maxUD, (u / d).abs());
+    }
+    final kv = height * (0.96 - 0.25) / (rLow - rHigh);
+    final kvWide = (width / 2 - margin) / maxUD;
     final focal = math.min(kv, kvWide);
-    final principal = height * 0.96 - focal * rNear;
+    final principal = height * 0.96 - focal * rLow;
     return (focal: focal, principal: principal);
   }
 }
