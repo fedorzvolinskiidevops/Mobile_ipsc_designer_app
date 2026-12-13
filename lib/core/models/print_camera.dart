@@ -52,7 +52,7 @@ class PrintCamera {
       math.max(elementTopZ(element.type), element.height);
 
   /// Протяжённость элемента в глубину от центра к ближайшему краю.
-  static double _depthExtent(StageElement element) {
+  static double depthExtent(StageElement element) {
     switch (element.type.archetype) {
       case PropArchetype.stageFrame:
       case PropArchetype.floorDisc:
@@ -72,23 +72,28 @@ class PrintCamera {
   /// элемента должен приходить не дальше половины кадра минус поля.
   /// Ближние боковые элементы (стартовые площадки у линии огня) отодвигают
   /// фокус назад — угол обзора становится шире, проекция остаётся честной.
+  /// [bounds] — прямоугольник галереи; база фокуса и клэмп считаются от
+  /// его ближней кромки, поэтому компактный стейдж снимается ближе и
+  /// крупнее, чем фиксированный коридор редактора.
   static double fitFocus({
     required List<StageElement> elements,
     double width = defaultWidth,
     double height = defaultHeight,
+    GalleryBounds? bounds,
   }) {
+    final b = bounds ?? GalleryBounds.of(elements);
     final horizonY = height * 0.14;
     final kv = (height * 0.96 - horizonY) * 2 / camHeight;
     final halfW = width / 2 - margin;
     final upperRoom = horizonY - margin;
     final lowerRoom = height * 0.96 - horizonY;
 
-    var focus = nearY + kv * camHeight / lowerRoom;
+    var focus = b.nearEdge + kv * camHeight / lowerRoom;
     for (final element in elements) {
       final halfSpan =
           element.position.dx.abs() + element.width / 2 + 0.3;
       final yNear = element.position.dy +
-          _depthExtent(element) +
+          depthExtent(element) +
           0.3;
       focus = math.max(
         focus,
@@ -102,6 +107,96 @@ class PrintCamera {
         );
       }
     }
-    return focus.clamp(nearY + 2.0, nearY + 12.0);
+    return focus.clamp(b.nearEdge + 2.0, b.nearEdge + 12.0);
+  }
+}
+
+/// Прямоугольник галереи на полу, вычисленный по фактической расстановке
+/// элементов: печатный рендер строит по нему пол, валы, сетку и линию
+/// огня, чтобы прямоугольный стейдж не терялся в фиксированном почти
+/// квадратном коридоре редактора.
+class GalleryBounds {
+  const GalleryBounds({
+    required this.halfWidth,
+    required this.farEdge,
+    required this.nearEdge,
+  });
+
+  /// Фиксированный коридор редактора: прежний вид холста и пустых стейджей.
+  static const GalleryBounds fallback = GalleryBounds(
+    halfWidth: 6,
+    farEdge: 38.75,
+    nearEdge: 50,
+  );
+
+  /// Половина ширины галереи в метрах (валы стоят на ±halfWidth).
+  final double halfWidth;
+
+  /// Дальняя кромка пола (за ней — земляной вал).
+  final double farEdge;
+
+  /// Ближняя кромка галереи: на ней рисуется линия огня.
+  final double nearEdge;
+
+  /// Шаг линий сетки глубины: метровые линии не успевают за компактными
+  /// стейджами, там сетка реже.
+  double get gridStep => nearEdge - farEdge >= 6 ? 1.0 : 2.0;
+
+  /// Полуслед элемента на полу по мировым x/y с учётом поворота.
+  /// Для объёмных пропов «высота» вертикальна, в плане остаётся только
+  /// толщина ([PrintCamera.depthExtent]).
+  static (double, double) planExtents(StageElement element) {
+    final r = element.rotation * math.pi / 180;
+    final c = math.cos(r).abs();
+    final s = math.sin(r).abs();
+    switch (element.type.archetype) {
+      case PropArchetype.stageFrame:
+        return (
+          (c * element.width + s * element.height) / 2,
+          (s * element.width + c * element.height) / 2,
+        );
+      case PropArchetype.floorDisc:
+        return (element.width / 2, element.width / 2);
+      case PropArchetype.floorLine:
+        return (c * element.width / 2 + s * 0.15, s * element.width / 2 + c * 0.15);
+      case PropArchetype.billboard:
+        final dep = PrintCamera.depthExtent(element);
+        return (c * element.width / 2 + s * dep, s * element.width / 2 + c * dep);
+    }
+  }
+
+  factory GalleryBounds.of(List<StageElement> elements) {
+    if (elements.isEmpty) {
+      return fallback;
+    }
+    var minX = 0.0;
+    var maxX = 0.0;
+    var minY = 0.0;
+    var maxY = 0.0;
+    var first = true;
+    for (final element in elements) {
+      final (hx, hy) = planExtents(element);
+      final l = element.position.dx - hx;
+      final r = element.position.dx + hx;
+      final t = element.position.dy - hy;
+      final btm = element.position.dy + hy;
+      if (first) {
+        minX = l;
+        maxX = r;
+        minY = t;
+        maxY = btm;
+        first = false;
+      } else {
+        minX = math.min(minX, l);
+        maxX = math.max(maxX, r);
+        minY = math.min(minY, t);
+        maxY = math.max(maxY, btm);
+      }
+    }
+    return GalleryBounds(
+      halfWidth: math.max(math.max(minX.abs(), maxX.abs()) + 0.9, 2.5),
+      farEdge: minY - 0.9,
+      nearEdge: maxY + 0.6,
+    );
   }
 }

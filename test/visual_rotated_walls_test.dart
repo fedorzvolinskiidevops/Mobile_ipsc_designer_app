@@ -39,10 +39,12 @@ void main() {
     await tester.runAsync(() async {
       const w = 2000;
       const h = 1250;
+      final bounds = GalleryBounds.of(elements);
       final depth = PrintCamera.fitFocus(
         elements: elements,
         width: w.toDouble(),
         height: h.toDouble(),
+        bounds: bounds,
       );
       final recorder = ui.PictureRecorder();
       final canvas = ui.Canvas(recorder);
@@ -53,6 +55,7 @@ void main() {
         cameraOffset: ui.Offset.zero,
         cameraDepth: depth,
         cameraHeight: PrintCamera.camHeight,
+        fitBounds: bounds,
       ).paint(canvas, ui.Size(w.toDouble(), h.toDouble()));
       final picture = recorder.endRecording();
       final image = await picture.toImage(w, h);

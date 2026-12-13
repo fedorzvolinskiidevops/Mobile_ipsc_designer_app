@@ -55,4 +55,56 @@ void main() {
       );
     }
   });
+
+  test('compact stage focuses closer than fixed corridor', () {
+    final compact = <StageElement>[
+      const StageElement(
+        id: 'w1',
+        type: StageElementType.vbBarrier1,
+        position: Offset(-2.0, 42.0),
+        width: 1.0,
+        height: 2.0,
+        rotation: 90,
+      ),
+      const StageElement(
+        id: 'w2',
+        type: StageElementType.vbBarrier2,
+        position: Offset(1.5, 45.0),
+        width: 2.0,
+        height: 2.0,
+        rotation: 90,
+      ),
+    ];
+    final bounds = GalleryBounds.of(compact);
+    // Границы облегают расстановку и сидят внутри коридора редактора.
+    expect(bounds.farEdge, greaterThan(PrintCamera.farY));
+    expect(bounds.nearEdge, lessThan(PrintCamera.nearY));
+    expect(bounds.halfWidth, lessThan(PrintCamera.stageHalfWidth));
+    expect(bounds.nearEdge - bounds.farEdge, lessThan(8));
+
+    final depth = PrintCamera.fitFocus(
+      elements: compact,
+      bounds: bounds,
+    );
+    expect(depth, lessThan(PrintCamera.fitFocus(
+      elements: compact,
+      bounds: GalleryBounds.fallback,
+    )));
+    expect(depth, greaterThan(bounds.nearEdge));
+
+    for (final e in compact) {
+      final (hx, hy) = GalleryBounds.planExtents(e);
+      expect(e.position.dx - hx, greaterThanOrEqualTo(-bounds.halfWidth));
+      expect(e.position.dx + hx, lessThanOrEqualTo(bounds.halfWidth));
+      expect(e.position.dy - hy, greaterThanOrEqualTo(bounds.farEdge));
+      expect(e.position.dy + hy, lessThanOrEqualTo(bounds.nearEdge));
+    }
+  });
+
+  test('empty stage falls back to editor corridor', () {
+    final bounds = GalleryBounds.of(const []);
+    expect(bounds.halfWidth, GalleryBounds.fallback.halfWidth);
+    expect(bounds.farEdge, GalleryBounds.fallback.farEdge);
+    expect(bounds.nearEdge, GalleryBounds.fallback.nearEdge);
+  });
 }
