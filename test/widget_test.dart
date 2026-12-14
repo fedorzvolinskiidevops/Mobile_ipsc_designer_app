@@ -185,19 +185,19 @@ void main() {
     final painter = _canvasRender(tester).painter as dynamic;
     final size = _canvasRender(tester).size;
 
-    // Вписывание: весь пол галереи (от линии огня до дальнего вала)
-    // лежит внутри кадра при стартовом ракурсе-«дроне».
+    // Стартовый ракурс-«дрон»: ось пола (середина дальней кромки и
+    // линия огня) внутри кадра. Края пола могут обрезаться кадром —
+    // сознательное кадрирование крупнее, как в брифингах.
+    expect(painter.cameraTilt, greaterThan(0.0));
     for (final (x, y) in <(double, double)>[
-      (-6.0, 38.75),
-      (6.0, 38.75),
-      (-6.0, 50.0),
-      (6.0, 50.0),
+      (0.0, 38.75),
+      (0.0, 50.0),
     ]) {
       final pt = painter.floorToScreen(x, y, size) as Offset;
-      expect(pt.dx, greaterThanOrEqualTo(0.0), reason: 'x=$x y=$y');
-      expect(pt.dx, lessThanOrEqualTo(size.width), reason: 'x=$x y=$y');
       expect(pt.dy, greaterThanOrEqualTo(0.0), reason: 'x=$x y=$y');
       expect(pt.dy, lessThanOrEqualTo(size.height), reason: 'x=$x y=$y');
+      expect(pt.dx, greaterThanOrEqualTo(0.0), reason: 'x=$x y=$y');
+      expect(pt.dx, lessThanOrEqualTo(size.width), reason: 'x=$x y=$y');
     }
   });
 
@@ -234,15 +234,24 @@ void main() {
     await tester.pumpAndSettle();
     await _placeStandart(tester);
     final origin = _canvasOrigin(tester);
-    await tester.tapAt(origin + _floorPointToCanvas(tester, 0, 45));
+    await tester.tapAt(origin + _floorPointToCanvas(tester, 0, 41));
     await tester.pumpAndSettle();
-    final firstElement = _canvasElements(tester).first;
+    expect(_canvasElements(tester), hasLength(1));
 
-    await tester.tapAt(_canvasTapPoint(tester, 1.0, 45));
+    await tester.tapAt(_canvasTapPoint(tester, 1.0, 41));
     await tester.pumpAndSettle();
     expect(_canvasElements(tester), hasLength(2));
+    final second = _canvasElements(tester).last;
 
-    await tester.tapAt(_canvasBasePoint(tester, firstElement) - const Offset(0, 6));
+    // Второй тап — по центру карточки второй мишени (не по полу), чтобы
+    // проверить, что тап по существующей мишени не создаёт дубликат.
+    final secondCard = _floorPointToCanvas(
+      tester,
+      second.position.dx,
+      second.position.dy,
+    );
+    final hitPoint = _canvasOrigin(tester) + secondCard - const Offset(0, 10);
+    await tester.tapAt(hitPoint);
     await tester.pumpAndSettle();
     expect(_canvasElements(tester), hasLength(2));
 
@@ -269,7 +278,7 @@ void main() {
     await tester.pumpAndSettle();
     await _placeStandart(tester);
     final origin = _canvasOrigin(tester);
-    await tester.tapAt(origin + _floorPointToCanvas(tester, 0, 45));
+    await tester.tapAt(origin + _floorPointToCanvas(tester, 0, 41));
     await tester.pumpAndSettle();
     final first = _canvasElements(tester).first;
 

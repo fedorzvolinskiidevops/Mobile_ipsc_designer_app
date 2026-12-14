@@ -208,6 +208,7 @@ void main() {
         standoff: tilt.standoff,
         camHeight: camHeight,
         tiltDeg: tilt.tiltDeg,
+        elements: elements,
         camX: tilt.camX,
         yawDeg: tilt.yawDeg,
       );

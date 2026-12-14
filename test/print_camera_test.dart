@@ -40,7 +40,7 @@ void main() {
     final pose = PrintCamera.printTilt(elements: const [], bounds: bounds);
     expect(pose.camX, lessThan(-bounds.halfWidth));
     expect(pose.yawDeg, greaterThan(10));
-    expect(pose.tiltDeg, 30.0);
+    expect(pose.tiltDeg, 32.0);
   });
 
   test('frame держит крайние точки пола в вертикальных целях', () {
@@ -52,6 +52,7 @@ void main() {
       standoff: pose.standoff,
       camHeight: camHeight,
       tiltDeg: pose.tiltDeg,
+      elements: const [],
       camX: pose.camX,
       yawDeg: pose.yawDeg,
     );
@@ -68,8 +69,9 @@ void main() {
           x: x,
           y: y,
         );
-    // Анкеры калибровки: ближайший к камере угол пола — на 0.96 высоты,
-    // самый высокий (дальний от камеры) — на 0.25.
+    // Анкеры калибровки: ближний угол пола уходит за нижний край кадра
+    // (1.06). Верхний край у пустого стейджа может зажиматься шириной
+    // коридора, поэтому допускаем предел прежнего кадра 0.25.
     final nearL = proj(-bounds.halfWidth, bounds.nearEdge);
     final nearR = proj(bounds.halfWidth, bounds.nearEdge);
     final farL = proj(-bounds.halfWidth, bounds.farEdge);
@@ -78,7 +80,7 @@ void main() {
         .reduce(math.max);
     final highest = <double>[nearL.dy, nearR.dy, farL.dy, farR.dy]
         .reduce(math.min);
-    expect(lowest, closeTo(h * 0.96, 1.0));
+    expect(lowest, closeTo(h * 1.06, 1.0));
     expect(highest, lessThanOrEqualTo(h * 0.25 + 1.0));
   });
 
@@ -123,6 +125,7 @@ void main() {
       standoff: pose.standoff,
       camHeight: camHeight,
       tiltDeg: pose.tiltDeg,
+      elements: elements,
       camX: pose.camX,
       yawDeg: pose.yawDeg,
     );
@@ -139,21 +142,35 @@ void main() {
           y: y,
         );
 
+    // Пол уходит за края кадра (кадр обрезает пол), но по вертикали
+    // центр пола остаётся в разумных пределах.
     for (final (x, y) in <(double, double)>[
-      (-bounds.halfWidth, bounds.farEdge),
-      (bounds.halfWidth, bounds.farEdge),
-      (bounds.halfWidth, bounds.nearEdge),
       (0, bounds.nearEdge),
+      (0, bounds.farEdge),
     ]) {
       final pt = proj(x, y);
-      expect(pt.dx, greaterThanOrEqualTo(PrintCamera.margin - 1.0),
-          reason: 'угол ($x, $y) уехал влево: ${pt.dx}');
-      expect(pt.dx, lessThanOrEqualTo(w - PrintCamera.margin + 1.0),
-          reason: 'угол ($x, $y) уехал вправо: ${pt.dx}');
-      expect(pt.dy, lessThanOrEqualTo(h * 0.98 + 1.0),
+      expect(pt.dy, lessThanOrEqualTo(h * 1.10 + 1.0),
           reason: 'угол ($x, $y) уехал вниз: ${pt.dy}');
-      expect(pt.dy, greaterThanOrEqualTo(h * 0.14 - 1.0),
+      expect(pt.dy, greaterThanOrEqualTo(h * 0.10 - 1.0),
           reason: 'угол ($x, $y) уехал вверх: ${pt.dy}');
+    }
+    // Все элементы стейджа влезают в кадр и по ширине, и по высоте.
+    for (final e in elements) {
+      final (hx, hy) = GalleryBounds.planExtents(e);
+      for (final (sx, sy) in <(double, double)>[
+        (e.position.dx - hx, e.position.dy - hy),
+        (e.position.dx + hx, e.position.dy + hy),
+      ]) {
+        final pt = proj(sx, sy);
+        expect(pt.dx, greaterThanOrEqualTo(PrintCamera.margin - 1.0),
+            reason: 'элемент уехал влево: ${pt.dx}');
+        expect(pt.dx, lessThanOrEqualTo(w - PrintCamera.margin + 1.0),
+            reason: 'элемент уехал вправо: ${pt.dx}');
+        expect(pt.dy, lessThanOrEqualTo(h * 0.98 + 1.0),
+            reason: 'элемент уехал вниз: ${pt.dy}');
+        expect(pt.dy, greaterThanOrEqualTo(h * 0.10 - 1.0),
+            reason: 'элемент уехал вверх: ${pt.dy}');
+      }
     }
   });
 

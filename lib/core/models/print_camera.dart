@@ -26,9 +26,11 @@ class PrintCamera {
   static const double defaultHeight = 1250;
   static const double margin = 24;
 
-  /// Подъём печатной камеры относительно [camHeight] для ракурса-«дрона»
-  /// (наклон ~30° вниз рассчитывает [printTilt]).
-  static const double lift = 1.1;
+  /// Множитель высоты печатной камеры для ракурса-«дрона»:
+  /// 10 м · 0.6 = 6 м над полом, наклон вниз ~32° считает [printTilt].
+  /// Низкий дрон даёт косой ракурс брифинга: у мишеней видны боковины,
+  /// карточки крупнее, чем с 11 м.
+  static const double lift = 0.6;
 
   /// Верх «высотных» типов в метрах над полом (для проверки кадра по z).
   static double elementTopZ(StageElementType type) {
@@ -113,9 +115,12 @@ class PrintCamera {
     return focus.clamp(b.nearEdge + 2.0, b.nearEdge + 12.0);
   }
 
-  /// Поза печатной камеры-«дрона» в левом переднем углу: камера отступает
-  /// за ближнюю кромку на [standoff] и влево за боковую кромку, рысканье
-  /// наводит её по диагонали на центр галереи. Наклон вниз ~30°.
+  /// Поза печатной камеры-«дрона» из левого переднего угла, как на
+  /// образце-скрине: камера отъезжает за левый вал (x = −1.2·halfWidth)
+  /// и на 0.6 глубины галереи за ближнюю кромку, висит низко
+  /// ([lift]·camHeight ≈ 6 м) и смотрит по диагонали галереи (~40°).
+  /// Такой ракурс заполняет кадр полом и даёт максимальную крупность
+  /// мишеней при честной перспективе.
   static ({double standoff, double tiltDeg, double camX, double yawDeg})
       printTilt({
     required List<StageElement> elements,
@@ -123,24 +128,27 @@ class PrintCamera {
     double width = defaultWidth,
     double height = defaultHeight,
   }) {
-    final standoff = math.max(1.5, (bounds.nearEdge - bounds.farEdge) * 0.28);
-    final out = standoff * 0.45;
-    final camX = -(bounds.halfWidth + out);
+    final depth = bounds.nearEdge - bounds.farEdge;
+    final standoff = math.max(1.0, depth * 0.4);
+    final camX = -bounds.halfWidth * 1.2;
     final camY = bounds.nearEdge + standoff;
     final centerY = (bounds.farEdge + bounds.nearEdge) / 2;
     final yawDeg = math.atan2(-camX, camY - centerY) * 180 / math.pi;
-    return (standoff: standoff, tiltDeg: 30.0, camX: camX, yawDeg: yawDeg);
+    return (standoff: standoff, tiltDeg: 32.0, camX: camX, yawDeg: yawDeg);
   }
 
-  /// Кадрирование дрона: самая низкая точка пола галереи (ближний к
-  /// камере угол) ложится на 0.96 высоты кадра, самая высокая (дальняя
-  /// кромка) — на 0.25, пока позволяет ширина; при нехватке ширины
-  /// фокусное ужимается по самому крайнему углу (низ остаётся прижат).
+  /// Кадрирование дрона по полу галереи с обрезкой: диагональ пола
+  /// выходит за края кадра (дальний угол — выше верхней кромки,
+  /// ближний — ниже нижней), что даёт максимум фокусного и крупность
+  /// мишеней как на образце-скрине. По ширине предел — самый широкий
+  /// экран элементов; элементы выше камеры добавляют верхние лучи,
+  /// чтобы высокие пропы не срезались.
   static ({double focal, double principal}) frame({
     required GalleryBounds bounds,
     required double standoff,
     required double camHeight,
     required double tiltDeg,
+    required List<StageElement> elements,
     double camX = 0,
     double yawDeg = 0,
     double width = defaultWidth,
@@ -157,38 +165,76 @@ class PrintCamera {
     // (d, v, u) точки пола в системе взгляда: d — вдоль взгляда,
     // v — ниже оси (вниз на экране), u — вбок. Рысканье поворачивает
     // мир вокруг камеры на -yaw, наклон — на -tilt.
-    (double, double, double) view(double x, double y) {
+    (double, double, double) view(double x, double y, [double z = 0]) {
       final wx = x - camX;
       final wy = camY - y;
       final fw = wx * sinW + wy * cosW;
       final u = wx * cosW - wy * sinW;
-      final d = fw * cosT + camHeight * sinT;
-      final v = -fw * sinT + camHeight * cosT;
+      final d = fw * cosT - (z - camHeight) * sinT;
+      final v = -fw * sinT - (z - camHeight) * cosT;
       return (d, v, u);
     }
 
-    final floorSamples = <(double, double)>[
-      (0, bounds.nearEdge),
-      (-bounds.halfWidth, bounds.nearEdge),
-      (bounds.halfWidth, bounds.nearEdge),
-      (0, bounds.farEdge),
-      (-bounds.halfWidth, bounds.farEdge),
-      (bounds.halfWidth, bounds.farEdge),
-    ];
     var rLow = -double.infinity;
     var rHigh = double.infinity;
     var maxUD = 0.0;
-    for (final (x, y) in floorSamples) {
-      final (d, v, u) = view(x, y);
+
+    void sampleVert(double x, double y, [double z = 0]) {
+      final (d, v, _) = view(x, y, z);
       final r = v / d;
       rLow = math.max(rLow, r);
       rHigh = math.min(rHigh, r);
+    }
+
+    void sampleHorz(double x, double y, [double z = 0]) {
+      final (d, _, u) = view(x, y, z);
       maxUD = math.max(maxUD, (u / d).abs());
     }
-    final kv = height * (0.96 - 0.25) / (rLow - rHigh);
+
+    void samplePoint(double x, double y, [double z = 0]) {
+      sampleVert(x, y, z);
+      sampleHorz(x, y, z);
+    }
+
+    if (elements.isEmpty) {
+      sampleVert(-bounds.halfWidth, bounds.nearEdge);
+      sampleVert(bounds.halfWidth, bounds.nearEdge);
+      sampleVert(-bounds.halfWidth, bounds.farEdge);
+      sampleVert(bounds.halfWidth, bounds.farEdge);
+      sampleHorz(-bounds.halfWidth, bounds.nearEdge);
+      sampleHorz(bounds.halfWidth, bounds.nearEdge);
+      sampleHorz(-bounds.halfWidth, bounds.farEdge);
+      sampleHorz(bounds.halfWidth, bounds.farEdge);
+    } else {
+      // Кадр строится по полу галереи с обрезкой: ближний угол и
+      // дальняя кромка уходят за края кадра (как на образце), это
+      // даёт больше фокусного и крупнее мишени. По горизонтали пол
+      // не ограничивает кадр — только элементы стейджа. Элементы
+      // выше камеры добавляют верхние лучи, чтобы высокие пропы
+      // не срезались.
+      sampleVert(-bounds.halfWidth, bounds.nearEdge);
+      sampleVert(bounds.halfWidth, bounds.nearEdge);
+      sampleVert(0, bounds.farEdge);
+      for (final element in elements) {
+        final (hx, hy) = GalleryBounds.planExtents(element);
+        final top = _topOf(element);
+        for (final (sx, sy) in <(double, double)>[
+          (element.position.dx - hx, element.position.dy - hy),
+          (element.position.dx + hx, element.position.dy - hy),
+          (element.position.dx - hx, element.position.dy + hy),
+          (element.position.dx + hx, element.position.dy + hy),
+        ]) {
+          samplePoint(sx, sy);
+          if (top > camHeight) {
+            samplePoint(sx, sy, top);
+          }
+        }
+      }
+    }
+    final kv = height * (1.06 - 0.12) / (rLow - rHigh);
     final kvWide = (width / 2 - margin) / maxUD;
-    final focal = math.min(kv, kvWide);
-    final principal = height * 0.96 - focal * rLow;
+    final focal = math.min(kv, kvWide).clamp(120.0, 4800.0);
+    final principal = height * 1.06 - focal * rLow;
     return (focal: focal, principal: principal);
   }
 }

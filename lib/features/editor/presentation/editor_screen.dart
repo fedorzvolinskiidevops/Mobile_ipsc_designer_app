@@ -85,6 +85,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       standoff: pose.standoff,
       camHeight: camHeight,
       tiltDeg: pose.tiltDeg,
+      elements: _stage.elements,
       camX: pose.camX,
       yawDeg: pose.yawDeg,
       width: size.width,
@@ -118,6 +119,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       standoff: _poseCamY! - bounds.nearEdge,
       camHeight: _poseCamHeight,
       tiltDeg: _poseTiltDeg,
+      elements: _stage.elements,
       camX: _poseCamX,
       yawDeg: _poseYawDeg,
       width: size.width,
@@ -614,6 +616,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       standoff: tilt.standoff,
       camHeight: camHeight,
       tiltDeg: tilt.tiltDeg,
+      elements: _stage.elements,
       camX: tilt.camX,
       yawDeg: tilt.yawDeg,
     );
@@ -1895,6 +1898,9 @@ class _Perspective {
 
   /// Обратная задача: точка пола под экранным пикселем. Луч из камеры
   /// через пиксель (u, v) в системе взгляда разворачивается в мир.
+  /// У наклонного дрона точки пола могут лежать и выше главной точки
+  /// (r < 0): луч всё равно бьёт в пол, пока dz > 0, поэтому ограничение
+  /// «пол ниже горизонта» действует только для камеры уровня глаз.
   (double, double)? floorFromScreen(Offset point) {
     final p = Offset(
       (point.dx - offset.dx) / scale,
@@ -1902,7 +1908,7 @@ class _Perspective {
     );
     final u = (p.dx - size.width / 2) / kv;
     final r = (p.dy - _principal) / kv;
-    if (r <= 0.0005) {
+    if (tiltDeg <= 0 && r <= 0.0005) {
       return null;
     }
     // Луч (u, 1, r) в системе взгляда → мировое направление.
@@ -2047,6 +2053,22 @@ class GalleryPainter3D extends CustomPainter {
         focal: cameraFocal,
         principalY: cameraPrincipalY,
       ).floorPoint(x, y);
+
+  /// Отладка: обратная проекция экранной точки в пол (для тестов).
+  (double, double)? debugFloorFromScreen(double x, double y, Size size) =>
+      _Perspective(
+        size,
+        scale: cameraScale,
+        offset: cameraOffset,
+        depth: cameraDepth,
+        camHeight: cameraHeight,
+        tiltDeg: cameraTilt,
+        cameraY: cameraY,
+        camX: cameraCamX,
+        yawDeg: cameraYawDeg,
+        focal: cameraFocal,
+        principalY: cameraPrincipalY,
+      ).floorFromScreen(Offset(x, y));
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2541,6 +2563,38 @@ class GalleryPainter3D extends CustomPainter {
   }
 
 
+  /// Четыре угла лицевой карточки IPSC в мировых координатах: стойки
+  /// и карточка строятся в плоскости элемента с учётом его поворота,
+  /// поэтому карточка всегда сходится с ногами при любом ракурсе.
+  List<Offset> _ipscCardQuad(
+    _Perspective p,
+    double x,
+    double y,
+    double rotation, {
+    required double halfW,
+    required double botZ,
+    required double topZ,
+  }) {
+    final r = rotation * math.pi / 180;
+    final c = math.cos(r);
+    final s = math.sin(r);
+    Offset at(double lx, double z) =>
+        p.pointAt(x + lx * c, y + lx * s, z);
+    return <Offset>[
+      at(-halfW, topZ),
+      at(halfW, topZ),
+      at(halfW, botZ),
+      at(-halfW, botZ),
+    ];
+  }
+
+  Path _quadPath(List<Offset> q) => Path()
+    ..moveTo(q[0].dx, q[0].dy)
+    ..lineTo(q[1].dx, q[1].dy)
+    ..lineTo(q[2].dx, q[2].dy)
+    ..lineTo(q[3].dx, q[3].dy)
+    ..close();
+
   void _drawIpscStandart(
     Canvas canvas,
     _Perspective p,
@@ -2552,7 +2606,6 @@ class GalleryPainter3D extends CustomPainter {
     final y = element.position.dy;
     final halfW = element.width / 2;
     final h = element.height;
-
 
     final legHalf = halfW * 0.80;
     final barZ = h * 0.12;
@@ -2569,46 +2622,34 @@ class GalleryPainter3D extends CustomPainter {
       barZ: barZ,
     );
 
-    final cardTop = p.pointAt(x, y, cardTopZ).dy;
-    final cardBottom = p.pointAt(x, y, cardBotZ).dy;
-    final left = p.pointAt(x - halfW * 0.92, y, 0).dx;
-    final right = p.pointAt(x + halfW * 0.92, y, 0).dx;
-    final cutW = (right - left) * 0.28;
-    final cutH = (cardBottom - cardTop) * 0.27;
-
-    final pts = <Offset>[
-      Offset(left + cutW, cardTop),
-      Offset(right - cutW, cardTop),
-      Offset(right, cardTop + cutH),
-      Offset(right, cardBottom - cutH),
-      Offset(right - cutW, cardBottom),
-      Offset(left + cutW, cardBottom),
-      Offset(left, cardBottom - cutH),
-      Offset(left, cardTop + cutH),
-    ];
-    final center = Offset((left + right) / 2, (cardTop + cardBottom) / 2);
-    final oct = Path()..moveTo(pts[0].dx, pts[0].dy);
-    for (var k = 1; k < pts.length; k++) {
-      oct.lineTo(pts[k].dx, pts[k].dy);
-    }
-    oct.close();
+    final cardW = halfW * 0.92;
+    final quad = _ipscCardQuad(
+      p,
+      x,
+      y,
+      element.rotation,
+      halfW: cardW,
+      botZ: cardBotZ,
+      topZ: cardTopZ,
+    );
+    final oct = _quadPath(quad);
     canvas.drawPath(oct, Paint()..color = fill);
-    final inset = (right - left) * 0.10;
-    if (inset > 0.5) {
+    final inset = (quad[1].dx - quad[0].dx) + (quad[1].dy - quad[0].dy);
+    if (inset.abs() > 24) {
+      final center = Offset(
+        (quad[0].dx + quad[1].dx + quad[2].dx + quad[3].dx) / 4,
+        (quad[0].dy + quad[1].dy + quad[2].dy + quad[3].dy) / 4,
+      );
       final inner = <Offset>[
-        for (final pt in pts) Offset.lerp(center, pt, 0.80)!,
+        for (final pt in quad) Offset.lerp(center, pt, 0.80)!,
       ];
-      final zone = Path()..moveTo(inner[0].dx, inner[0].dy);
-      for (var k = 1; k < inner.length; k++) {
-        zone.lineTo(inner[k].dx, inner[k].dy);
-      }
-      zone.close();
+      final zone = _quadPath(inner);
       canvas.drawPath(
         zone,
         Paint()
           ..color = _cardOutline
           ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max((right - left) * 0.018, 0.7),
+          ..strokeWidth = math.max(0.018 * p.widthScale(y), 0.7),
       );
     }
     canvas.drawPath(
@@ -2646,28 +2687,16 @@ class GalleryPainter3D extends CustomPainter {
       barZ: h * 0.12,
     );
 
-    final cardTop = p.pointAt(x, y, h).dy;
-    final cardBottom = p.pointAt(x, y, cardBotZ).dy;
-    final left = p.pointAt(x - halfW * 0.92, y, 0).dx;
-    final right = p.pointAt(x + halfW * 0.92, y, 0).dx;
-    final cutW = (right - left) * 0.24;
-    final cutH = (cardBottom - cardTop) * 0.26;
-
-    final pts = <Offset>[
-      Offset(left + cutW, cardTop),
-      Offset(right - cutW, cardTop),
-      Offset(right, cardTop + cutH),
-      Offset(right, cardBottom - cutH),
-      Offset(right - cutW, cardBottom),
-      Offset(left + cutW, cardBottom),
-      Offset(left, cardBottom - cutH),
-      Offset(left, cardTop + cutH),
-    ];
-    final oct = Path()..moveTo(pts[0].dx, pts[0].dy);
-    for (var k = 1; k < pts.length; k++) {
-      oct.lineTo(pts[k].dx, pts[k].dy);
-    }
-    oct.close();
+    final quad = _ipscCardQuad(
+      p,
+      x,
+      y,
+      element.rotation,
+      halfW: halfW * 0.92,
+      botZ: cardBotZ,
+      topZ: h,
+    );
+    final oct = _quadPath(quad);
     canvas.drawPath(oct, Paint()..color = fill);
     canvas.drawPath(
       oct,
@@ -3276,9 +3305,7 @@ class GalleryPainter3D extends CustomPainter {
       topZ: cardsTop + plateH * 0.40,
       barZ: element.height * 0.05,
     );
-    final half = halfW * 0.92;
-    final left = p.pointAt(x - half, y, 0).dx;
-    final right = p.pointAt(x + half, y, 0).dx;
+    final cardHalf = halfW * 0.92;
 
     final outline = Paint()
       ..color = const Color(0xFF141414)
@@ -3291,41 +3318,28 @@ class GalleryPainter3D extends CustomPainter {
     for (var i = 0; i < count; i++) {
       final zB = cardsTop + plateH * i;
       final zT = zB + plateH;
-      final top = p.pointAt(x, y, zT).dy;
-      final bottom = p.pointAt(x, y, zB).dy;
-      final h = bottom - top;
-      final w = right - left;
-      final cutW = w * 0.28;
-      final cutH = h * 0.27;
-
-      final pts = <Offset>[
-        Offset(left + cutW, top),
-        Offset(right - cutW, top),
-        Offset(right, top + cutH),
-        Offset(right, bottom - cutH),
-        Offset(right - cutW, bottom),
-        Offset(left + cutW, bottom),
-        Offset(left, bottom - cutH),
-        Offset(left, top + cutH),
-      ];
-      final center = Offset((left + right) / 2, (top + bottom) / 2);
-      final oct = Path()..moveTo(pts[0].dx, pts[0].dy);
-      for (var k = 1; k < pts.length; k++) {
-        oct.lineTo(pts[k].dx, pts[k].dy);
-      }
-      oct.close();
+      final quad = _ipscCardQuad(
+        p,
+        x,
+        y,
+        element.rotation,
+        halfW: cardHalf,
+        botZ: zB,
+        topZ: zT,
+      );
+      final oct = _quadPath(quad);
       canvas.drawPath(oct, Paint()..color = Colors.white);
       canvas.drawPath(oct, outline);
 
       if (isStandart && count == 3) {
+        final center = Offset(
+          (quad[0].dx + quad[1].dx + quad[2].dx + quad[3].dx) / 4,
+          (quad[0].dy + quad[1].dy + quad[2].dy + quad[3].dy) / 4,
+        );
         final inner = <Offset>[
-          for (final pt in pts) octPoint(center, pt, 0.68),
+          for (final pt in quad) octPoint(center, pt, 0.68),
         ];
-        final zone = Path()..moveTo(inner[0].dx, inner[0].dy);
-        for (var k = 1; k < inner.length; k++) {
-          zone.lineTo(inner[k].dx, inner[k].dy);
-        }
-        zone.close();
+        final zone = _quadPath(inner);
         canvas.drawPath(
           zone,
           Paint()
