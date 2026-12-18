@@ -1,11 +1,13 @@
 import 'dart:math' as math;
+import 'dart:ui' show Offset;
 
 import 'prop_catalog.dart';
 import 'stage_element.dart';
 
 /// Печатная камера для экспорта: поднята высоко над уровнем глаз (10 м
-/// против 1.7 м в редакторе), чтобы декорации читались сверху, как в
-/// брифингах Атлима. Подбирает глубину фокуса так, чтобы все элементы
+/// против 1.7 м в редакторе), стоит по центру передней кромки галереи,
+/// чтобы декорации читались сверху, как в брифингах Атлима. Подбирает
+/// глубину фокуса так, чтобы все элементы
 /// стейджа — включая
 /// стартовые позиции у линии огня по краям — полностью попадали в кадр.
 /// Перспектива остаётся честной: расширяется угол обзора, без 2D-масштаба.
@@ -29,7 +31,7 @@ class PrintCamera {
   /// Множитель высоты печатной камеры для ракурса-«дрона»:
   /// 10 м · 0.6 = 6 м над полом, наклон вниз ~32° считает [printTilt].
   /// Низкий дрон даёт косой ракурс брифинга: у мишеней видны боковины,
-  /// карточки крупнее, чем с 11 м.
+  /// карточки крупнее, чем с 11 м. Стоит по центру, смотрит вдоль оси.
   static const double lift = 0.6;
 
   /// Верх «высотных» типов в метрах над полом (для проверки кадра по z).
@@ -115,12 +117,10 @@ class PrintCamera {
     return focus.clamp(b.nearEdge + 2.0, b.nearEdge + 12.0);
   }
 
-  /// Поза печатной камеры-«дрона» из левого переднего угла, как на
-  /// образце-скрине: камера отъезжает за левый вал (x = −1.2·halfWidth)
-  /// и на 0.6 глубины галереи за ближнюю кромку, висит низко
-  /// ([lift]·camHeight ≈ 6 м) и смотрит по диагонали галереи (~40°).
-  /// Такой ракурс заполняет кадр полом и даёт максимальную крупность
-  /// мишеней при честной перспективе.
+  /// Поза печатной камеры-«дрона» по центру передней кромки галереи:
+  /// камера на оси галереи (camX = 0, без рысканья), отъезжает на 0.6
+  /// глубины галереи за ближнюю кромку, висит низко ([lift]·camHeight
+  /// ≈ 6 м) и смотрит вниз под ~32°.
   static ({double standoff, double tiltDeg, double camX, double yawDeg})
       printTilt({
     required List<StageElement> elements,
@@ -130,19 +130,17 @@ class PrintCamera {
   }) {
     final depth = bounds.nearEdge - bounds.farEdge;
     final standoff = math.max(1.0, depth * 0.4);
-    final camX = -bounds.halfWidth * 1.2;
-    final camY = bounds.nearEdge + standoff;
-    final centerY = (bounds.farEdge + bounds.nearEdge) / 2;
-    final yawDeg = math.atan2(-camX, camY - centerY) * 180 / math.pi;
+    const camX = 0.0;
+    const yawDeg = 0.0;
     return (standoff: standoff, tiltDeg: 32.0, camX: camX, yawDeg: yawDeg);
   }
 
-  /// Кадрирование дрона по полу галереи с обрезкой: диагональ пола
-  /// выходит за края кадра (дальний угол — выше верхней кромки,
-  /// ближний — ниже нижней), что даёт максимум фокусного и крупность
-  /// мишеней как на образце-скрине. По ширине предел — самый широкий
-  /// экран элементов; элементы выше камеры добавляют верхние лучи,
-  /// чтобы высокие пропы не срезались.
+  /// Кадрирование дрона. Печатный снапшот ([keepFireLine] = false):
+  /// со стейджем кадр строится только по элементам — все пропы влезают
+  /// с полями, пол у линии огня уходит за нижний срез (крупность как в
+  /// брифингах Атлима); пустой стейдж кадрируется по углам пола с
+  /// обрезкой. Редакторский фит ([keepFireLine] = true) дополнительно
+  /// держит ближнюю кромку пола (линию огня) в кадре.
   static ({double focal, double principal}) frame({
     required GalleryBounds bounds,
     required double standoff,
@@ -153,6 +151,7 @@ class PrintCamera {
     double yawDeg = 0,
     double width = defaultWidth,
     double height = defaultHeight,
+    bool keepFireLine = false,
   }) {
     final t = tiltDeg * math.pi / 180;
     final sinT = math.sin(t);
@@ -196,6 +195,9 @@ class PrintCamera {
       sampleHorz(x, y, z);
     }
 
+    // Пустой стейдж: кадр по углам пола. Печатный снапшот режет ближний
+    // угол за нижней кромкой (1.06·h); редакторский фит держит линию
+    // огня в кадре (нижние углы на h − margin).
     if (elements.isEmpty) {
       sampleVert(-bounds.halfWidth, bounds.nearEdge);
       sampleVert(bounds.halfWidth, bounds.nearEdge);
@@ -205,37 +207,77 @@ class PrintCamera {
       sampleHorz(bounds.halfWidth, bounds.nearEdge);
       sampleHorz(-bounds.halfWidth, bounds.farEdge);
       sampleHorz(bounds.halfWidth, bounds.farEdge);
-    } else {
-      // Кадр строится по полу галереи с обрезкой: ближний угол и
-      // дальняя кромка уходят за края кадра (как на образце), это
-      // даёт больше фокусного и крупнее мишени. По горизонтали пол
-      // не ограничивает кадр — только элементы стейджа. Элементы
-      // выше камеры добавляют верхние лучи, чтобы высокие пропы
-      // не срезались.
-      sampleVert(-bounds.halfWidth, bounds.nearEdge);
-      sampleVert(bounds.halfWidth, bounds.nearEdge);
-      sampleVert(0, bounds.farEdge);
-      for (final element in elements) {
-        final (hx, hy) = GalleryBounds.planExtents(element);
-        final top = _topOf(element);
-        for (final (sx, sy) in <(double, double)>[
-          (element.position.dx - hx, element.position.dy - hy),
-          (element.position.dx + hx, element.position.dy - hy),
-          (element.position.dx - hx, element.position.dy + hy),
-          (element.position.dx + hx, element.position.dy + hy),
-        ]) {
-          samplePoint(sx, sy);
-          if (top > camHeight) {
-            samplePoint(sx, sy, top);
-          }
+      final double bottomAnchor;
+      if (keepFireLine) {
+        bottomAnchor = 1.0 - margin / height;
+      } else {
+        bottomAnchor = 1.06;
+      }
+      final kv = (height * bottomAnchor - height * 0.12) / (rLow - rHigh);
+      final focal = kv.clamp(120.0, 4800.0);
+      final principal = height * bottomAnchor - focal * rLow;
+      return (focal: focal, principal: principal);
+    }
+
+    // Со стейджем: кадр строится ТОЛЬКО по элементам — все пропы
+    // гарантированно влезают с полями по ширине и высоте; пол у линии
+    // огня уходит за нижний срез (крупность как в брифингах Атлима).
+    for (final element in elements) {
+      final (hx, hy) = GalleryBounds.planExtents(element);
+      final top = _topOf(element);
+      for (final (sx, sy) in <(double, double)>[
+        (element.position.dx - hx, element.position.dy - hy),
+        (element.position.dx + hx, element.position.dy - hy),
+        (element.position.dx - hx, element.position.dy + hy),
+        (element.position.dx + hx, element.position.dy + hy),
+      ]) {
+        samplePoint(sx, sy);
+        if (top > camHeight) {
+          samplePoint(sx, sy, top);
         }
       }
     }
-    final kv = height * (1.06 - 0.12) / (rLow - rHigh);
+    if (keepFireLine) {
+      sampleVert(-bounds.halfWidth, bounds.nearEdge);
+      sampleVert(bounds.halfWidth, bounds.nearEdge);
+    }
+    final kvElem = (height - 2 * margin) / (rLow - rHigh);
     final kvWide = (width / 2 - margin) / maxUD;
-    final focal = math.min(kv, kvWide).clamp(120.0, 4800.0);
-    final principal = height * 1.06 - focal * rLow;
+    final focal = math.min(kvElem, kvWide).clamp(120.0, 4800.0);
+    final principal = height - margin - focal * rLow;
     return (focal: focal, principal: principal);
+  }
+
+  /// Экранная точка пола (x, y) для заданной позы и оптики — зеркало
+  /// проекции _Perspective.floorPoint. Используется фитом редактора,
+  /// чтобы линия огня оставалась в кадре.
+  static Offset projectFloorToScreen({
+    required GalleryBounds bounds,
+    required double standoff,
+    required double camHeight,
+    required double tiltDeg,
+    required double camX,
+    required double yawDeg,
+    required double x,
+    required double y,
+    required double focal,
+    required double principal,
+    double width = defaultWidth,
+    double height = defaultHeight,
+  }) {
+    final t = tiltDeg * math.pi / 180;
+    final yaw = yawDeg * math.pi / 180;
+    final camY = bounds.nearEdge + standoff;
+    final wx = x - camX;
+    final wy = camY - y;
+    final fw = wx * math.sin(yaw) + wy * math.cos(yaw);
+    final u = wx * math.cos(yaw) - wy * math.sin(yaw);
+    final d = fw * math.cos(t) + camHeight * math.sin(t);
+    final v = -fw * math.sin(t) + camHeight * math.cos(t);
+    return Offset(
+      width / 2 + focal * u / d,
+      principal + focal * v / d,
+    );
   }
 }
 

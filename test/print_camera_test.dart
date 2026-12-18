@@ -35,11 +35,12 @@ Offset projectFloor({
 }
 
 void main() {
-  test('printTilt ставит дрон в левый передний угол с рысканьем', () {
+  test('printTilt ставит дрон по центру оси галереи без рысканья', () {
     final bounds = GalleryBounds.of(const []);
     final pose = PrintCamera.printTilt(elements: const [], bounds: bounds);
-    expect(pose.camX, lessThan(-bounds.halfWidth));
-    expect(pose.yawDeg, greaterThan(10));
+    expect(pose.camX, 0.0);
+    expect(pose.yawDeg, 0.0);
+    expect(pose.standoff, greaterThan(0));
     expect(pose.tiltDeg, 32.0);
   });
 
@@ -81,6 +82,9 @@ void main() {
     final highest = <double>[nearL.dy, nearR.dy, farL.dy, farR.dy]
         .reduce(math.min);
     expect(lowest, closeTo(h * 1.06, 1.0));
+    // Осевая камера: ближняя кромка симметрична — оба угла на одной
+    // глубине, самый высокий луч пола не выше 0.25 кадра.
+    expect(nearL.dy, closeTo(nearR.dy, 1.0));
     expect(highest, lessThanOrEqualTo(h * 0.25 + 1.0));
   });
 

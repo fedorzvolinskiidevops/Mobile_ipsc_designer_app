@@ -30,10 +30,8 @@ List<StageElement> _canvasElements(WidgetTester tester) =>
 Future<void> _placeStandart(WidgetTester tester) async {
   await tester.tap(find.text('Создать'));
   await tester.pumpAndSettle();
-  await tester.tap(find.byIcon(Icons.construction));
-  await tester.pumpAndSettle();
   await tester.scrollUntilVisible(
-    find.text('IPSC Standart'),
+    find.byKey(const ValueKey('palette_ipscStandart')),
     64,
     scrollable: find.descendant(
       of: find.byKey(const ValueKey('paletteList')),
@@ -41,9 +39,7 @@ Future<void> _placeStandart(WidgetTester tester) async {
     ),
   );
   await tester.pumpAndSettle();
-  await tester.tap(find.text('IPSC Standart'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Поставить'));
+  await tester.tap(find.byKey(const ValueKey('palette_ipscStandart')));
   await tester.pumpAndSettle();
 }
 
@@ -77,7 +73,7 @@ void main() {
     );
   });
 
-  testWidgets('Редактор: меню инструментов, подтверждение и установка',
+  testWidgets('Редактор: палитра слева, арм инструмента и отмена',
       (WidgetTester tester) async {
     await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
@@ -86,28 +82,23 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Новый стейдж'), findsOneWidget);
-    expect(find.text('Поппер'), findsNothing);
-
-    await tester.tap(find.byIcon(Icons.construction));
-    await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
-      find.text('Поппер'),
+      find.byKey(const ValueKey('palette_popper')),
       64,
-    scrollable: find.descendant(
-      of: find.byKey(const ValueKey('paletteList')),
-      matching: find.byType(Scrollable),
-    ),
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('paletteList')),
+        matching: find.byType(Scrollable),
+      ),
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Поппер'));
+    // Палитра всегда открыта слева — поппер виден сразу.
+    expect(find.byKey(const ValueKey('palette_popper')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('palette_popper')));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Поставить'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Поппер'), findsNothing);
     expect(find.byIcon(Icons.close), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.close));
