@@ -1,8 +1,8 @@
 enum PropCategory {
+  visualBarriers('ДЕКОРАЦИИ'),
   ipscTargets('КАРТОННЫЕ МИШЕНИ'),
   steel('МЕТАЛЛИЧЕСКИЕ МИШЕНИ'),
   movers('ДВИЖУЩИЕСЯ И АКТИВАТОРЫ'),
-  visualBarriers('ДЕКОРАЦИИ'),
   markers('МАРКЕРЫ СТЕЙДЖА');
 
   const PropCategory(this.label);

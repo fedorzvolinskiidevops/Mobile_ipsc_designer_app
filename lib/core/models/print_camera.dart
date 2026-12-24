@@ -152,6 +152,7 @@ class PrintCamera {
     double width = defaultWidth,
     double height = defaultHeight,
     bool keepFireLine = false,
+    double margin = PrintCamera.margin,
   }) {
     final t = tiltDeg * math.pi / 180;
     final sinT = math.sin(t);

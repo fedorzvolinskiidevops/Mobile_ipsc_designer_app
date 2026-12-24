@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -641,7 +640,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   /// тот же GalleryPainter3D, печатная поза камеры-«дрона» (по центру,
   /// наклон ~32°), проп стоит в центре суб-кадра.
   static (double standoff, double camHeight, double focal, double principal)
-      _iconCameraPose(StageElementType type) {
+      iconCameraPose(StageElementType type) {
     final element = StageElement(
       id: 'icon',
       type: type,
@@ -655,12 +654,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       bounds: bounds,
     );
     final camHeight = PrintCamera.camHeight * PrintCamera.lift;
+    // Кадр считаем под размер иконки (120×56), иначе проп уходит мимо
+    // канвы: focal/principal калиброваны под печатный кадр 2000×1250.
     final frame = PrintCamera.frame(
       bounds: bounds,
       standoff: pose.standoff,
       camHeight: camHeight,
       tiltDeg: pose.tiltDeg,
       elements: [element],
+      width: 120,
+      height: 56,
+      margin: 4,
     );
     return (pose.standoff, camHeight, frame.focal, frame.principal);
   }
@@ -729,7 +733,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   Widget _paletteItem(StageElementType type) {
     final selected = _armedTool == type;
-    final (standoff, camHeight, focal, principal) = _iconCameraPose(type);
+    final (standoff, camHeight, focal, principal) = iconCameraPose(type);
     return InkWell(
       key: ValueKey('palette_${type.name}'),
       onTap: () => setState(() {
@@ -1116,7 +1120,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       return;
     }
     if (!_draggingElement) {
-      setState(() => _cameraOffset += _lastDelta);
+      // Галерея статична: одиночный палец по пустому месту не двигает
+      // камеру, ракурс меняется только наклоном и зумом.
       return;
     }
     final element = _selectedElement;
@@ -1557,7 +1562,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         final renderObject =
             _canvasKey.currentContext?.findRenderObject();
         Size? size;
-        if (renderObject is RenderCustomPaint) {
+        if (renderObject is RenderBox) {
           size = renderObject.size;
         }
         if (size == null || size.isEmpty) {
@@ -1573,7 +1578,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         final renderObject =
             _canvasKey.currentContext?.findRenderObject();
         Size? size;
-        if (renderObject is RenderCustomPaint) {
+        if (renderObject is RenderBox) {
           size = renderObject.size;
         }
         if (size == null || size.isEmpty || size == _poseSize) {
@@ -1740,8 +1745,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                           );
                           final ratio = newScale / _cameraStartScale;
                           _cameraScale = newScale;
-                          _cameraOffset = _cameraStartFocal +
-                              (details.localFocalPoint - _cameraStartFocal) -
+                          // Только зум вокруг точки старта жеста: перенос
+                          // пальцев не двигает галерею.
+                          _cameraOffset = _cameraStartFocal -
                               (_cameraStartFocal - _cameraStartOffset) * ratio;
                         });
                       } else if (!_cameraGesture) {
@@ -1764,26 +1770,28 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       children: <Widget>[
                         KeyedSubtree(
                           key: _canvasKey,
-                          child: CustomPaint(
-                            key: const ValueKey('galleryCanvas'),
-                            size: size,
-                            painter: GalleryPainter3D(
-                              elements: _stage.elements,
-                              selectedId:
-                                  _exporting ? null : _selectedElementId,
-                              cameraScale: _cameraScale,
-                              cameraOffset: _cameraOffset,
-                              previewStart:
-                                  _exporting ? null : _drawStart,
-                              previewEnd:
-                                  _exporting ? null : _drawCurrent,
-                              cameraHeight: _poseCamHeight,
-                              cameraTilt: _poseTiltDeg,
-                              cameraY: _poseCamY,
-                              cameraCamX: _poseCamX,
-                              cameraYawDeg: _poseYawDeg,
-                              cameraFocal: _poseFocal,
-                              cameraPrincipalY: _posePrincipal,
+                          child: ClipRect(
+                            child: CustomPaint(
+                              key: const ValueKey('galleryCanvas'),
+                              size: size,
+                              painter: GalleryPainter3D(
+                                elements: _stage.elements,
+                                selectedId:
+                                    _exporting ? null : _selectedElementId,
+                                cameraScale: _cameraScale,
+                                cameraOffset: _cameraOffset,
+                                previewStart:
+                                    _exporting ? null : _drawStart,
+                                previewEnd:
+                                    _exporting ? null : _drawCurrent,
+                                cameraHeight: _poseCamHeight,
+                                cameraTilt: _poseTiltDeg,
+                                cameraY: _poseCamY,
+                                cameraCamX: _poseCamX,
+                                cameraYawDeg: _poseYawDeg,
+                                cameraFocal: _poseFocal,
+                                cameraPrincipalY: _posePrincipal,
+                              ),
                             ),
                           ),
                         ),
@@ -2629,9 +2637,9 @@ class GalleryPainter3D extends CustomPainter {
     );
   }
 
-  /// Силуэт картонной мишени IPSC Classic (пропорции 450×750 мм):
-  /// снизу полная ширина, на 66.7% высоты плечи срезаются к верхней
-  /// кромке 66.7% ширины.
+  /// Силуэт картонной мишени IPSC Classic — восьмиугольник 450×570 мм:
+  /// верхняя и нижняя грани 150 мм, срезы плеч до 190 мм от верха,
+  /// боковые грани до 380 мм от верха.
   Path _ipscSilhouettePath(
     _Perspective p,
     double x,
@@ -2641,15 +2649,18 @@ class GalleryPainter3D extends CustomPainter {
     required double botZ,
     required double topZ,
   }) {
-    const shoulderZ = 500 / 750;
-    const topHalfW = 300 / 450;
+    const edgeHalfW = 75 / 225;
+    const shoulderZn = 380 / 570;
+    const sideBotZn = 190 / 570;
     const outline = <(double, double)>[
-      (-1.0, 0.0),
-      (1.0, 0.0),
-      (1.0, shoulderZ),
-      (topHalfW, 1.0),
-      (-topHalfW, 1.0),
-      (-1.0, shoulderZ),
+      (-edgeHalfW, 1.0),
+      (edgeHalfW, 1.0),
+      (1.0, shoulderZn),
+      (1.0, sideBotZn),
+      (edgeHalfW, 0.0),
+      (-edgeHalfW, 0.0),
+      (-1.0, sideBotZn),
+      (-1.0, shoulderZn),
     ];
     final path = Path();
     for (var i = 0; i < outline.length; i++) {
@@ -2708,6 +2719,25 @@ class GalleryPainter3D extends CustomPainter {
       ..close();
   }
 
+  /// Замкнутый контур из сплошных отрезков, разбитый на пунктир:
+  /// длина штриха [unit], разрыв — столько же; точки контура уже
+  /// спроецированы, поэтому спроецированной длины хватает.
+  static Path _dashedPath(Path source, {required double unit}) {
+    final dash = math.max(unit, 0.8);
+    final path = Path();
+    for (final metric in source.computeMetrics()) {
+      final len = metric.length;
+      final step = dash * 2;
+      for (var s = 0.0; s < len; s += step) {
+        path.addPath(
+          metric.extractPath(s, math.min(s + dash, len)),
+          Offset.zero,
+        );
+      }
+    }
+    return path;
+  }
+
   void _drawIpscStandart(
     Canvas canvas,
     _Perspective p,
@@ -2720,10 +2750,16 @@ class GalleryPainter3D extends CustomPainter {
     final halfW = element.width / 2;
     final h = element.height;
 
-    final legHalf = halfW * 0.80;
-    final barZ = h * 0.12;
-    final cardBotZ = h * 0.50;
+    // Карточка 450×570 мм: на всю ширину элемента, высота по пропорции.
+    final cardHalf = halfW;
+    final cardH = element.width * 570 / 450;
     final cardTopZ = h * 0.98;
+    final cardBotZ = math.max(h * 0.14, cardTopZ - cardH);
+    final zoneStroke = math.max(0.018 * p.widthScale(y), 0.7);
+
+    // Стойка как на фото: боковины вровень с краями карточки.
+    final legHalf = cardHalf * 0.96;
+    final barZ = h * 0.12;
 
     _ipscWoodLegs3D(
       canvas,
@@ -2735,54 +2771,86 @@ class GalleryPainter3D extends CustomPainter {
       barZ: barZ,
     );
 
-    final cardW = halfW * 0.92;
-    final zoneStroke = math.max(0.018 * p.widthScale(y), 0.7);
     final card = _ipscSilhouettePath(
       p,
       x,
       y,
       element.rotation,
-      halfW: cardW,
+      halfW: cardHalf,
       botZ: cardBotZ,
       topZ: cardTopZ,
     );
     canvas.drawPath(card, Paint()..color = fill);
-    final cardPxW = p.widthPx(cardW * 2, p.depthAt(x, y));
+    final cardPxW = p.widthPx(cardHalf * 2, p.depthAt(x, y));
     if (cardPxW > 90) {
-      Path zone({
-        required double lx0,
-        required double lx1,
-        required double z0,
-        required double z1,
-      }) =>
-          _ipscZonePath(
+      Offset mm(double xMm, double zMm) => _ipscCardPoint(
             p,
             x,
             y,
             element.rotation,
-            halfW: cardW,
+            halfW: cardHalf,
             botZ: cardBotZ,
             topZ: cardTopZ,
-            lx0: lx0,
-            lx1: lx1,
-            z0: z0,
-            z1: z1,
+            lx: xMm / 225,
+            zNorm: 1 - zMm / 570,
           );
-      final zones = <Path>[
-        zone(lx0: -0.25, lx1: 0.25, z0: 0.48, z1: 0.70),
-        zone(lx0: -1.0, lx1: -0.25, z0: 0.48, z1: 0.70),
-        zone(lx0: 0.25, lx1: 1.0, z0: 0.48, z1: 0.70),
-        zone(lx0: -1.0, lx1: 1.0, z0: 0.0, z1: 0.48),
-      ];
-      for (final zonePath in zones) {
-        canvas.drawPath(
-          zonePath,
-          Paint()
-            ..color = _cardOutline
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = zoneStroke,
-        );
+      Path mmPath(List<(double, double)> pts) {
+        final path = Path();
+        for (var i = 0; i < pts.length; i++) {
+          final pt = mm(pts[i].$1, pts[i].$2);
+          if (i == 0) {
+            path.moveTo(pt.dx, pt.dy);
+          } else {
+            path.lineTo(pt.dx, pt.dy);
+          }
+        }
+        path.close();
+        return path;
       }
+      final zones = <Path>[
+        // Appendix B2. A — «гробик» 150×325: верх 50 мм на 25-й, бока
+        // ±75 до 335-й, низ 100 мм на 350-й (всё в мм от верха).
+        mmPath([
+          (-25, 25), (25, 25), (75, 190), (75, 335),
+          (50, 350), (-50, 350), (-75, 335), (-75, 190),
+        ]),
+        // C — 300×450: верх 150 мм на 25-й, бока ±150 до 275-й,
+        // диагонали к низу 150 мм на 450-й.
+        mmPath([
+          (-75, 25), (75, 25), (150, 190), (150, 275),
+          (75, 450), (-75, 450), (-150, 275), (-150, 190),
+        ]),
+      ];
+      final perf = Paint()
+        ..color = _cardOutline
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = zoneStroke;
+      for (final zonePath in zones) {
+        canvas.drawPath(_dashedPath(zonePath, unit: zoneStroke), perf);
+      }
+
+      // Буквы зон D C A C D на средней линии (285 мм от верха).
+      final fontSize = (cardPxW / 450 * 40).clamp(9.0, 24.0);
+      void letter(String s, double xMm) {
+        final tp = TextPainter(
+          text: TextSpan(
+            text: s,
+            style: TextStyle(
+              fontSize: fontSize,
+              fontWeight: FontWeight.w700,
+              color: _cardOutline,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final pt = mm(xMm, 285);
+        tp.paint(canvas, pt - Offset(tp.width / 2, tp.height / 2));
+      }
+      letter('D', -187.5);
+      letter('C', -112.5);
+      letter('A', 0);
+      letter('C', 112.5);
+      letter('D', 187.5);
     }
     canvas.drawPath(
       card,
@@ -2808,6 +2876,8 @@ class GalleryPainter3D extends CustomPainter {
     final halfW = element.width / 2;
     final h = element.height;
     final cardBotZ = h * (1 - cardHeightFactor);
+    // Пропорции карточки 450×570: полуширина = высота_карточки · 450/570 / 2.
+    final cardW = math.min(halfW, h * cardHeightFactor * 450 / 570 / 2);
 
     _ipscWoodLegs3D(
       canvas,
@@ -2824,7 +2894,7 @@ class GalleryPainter3D extends CustomPainter {
       x,
       y,
       element.rotation,
-      halfW: halfW * 0.92,
+      halfW: cardW,
       botZ: cardBotZ,
       topZ: h,
     );
@@ -3954,6 +4024,10 @@ class _PropIconPainter extends CustomPainter {
       height: type.height,
     );
     final bounds = GalleryBounds.of([element]);
+    final (standoff, camHeight, focal, principal) =
+        _EditorScreenState.iconCameraPose(type);
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
     GalleryPainter3D(
       elements: [element],
       selectedId: null,
@@ -3970,6 +4044,7 @@ class _PropIconPainter extends CustomPainter {
       cameraFocal: focal,
       cameraPrincipalY: principal,
     ).paint(canvas, size);
+    canvas.restore();
   }
 
   @override
