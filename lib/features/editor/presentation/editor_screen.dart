@@ -3344,7 +3344,7 @@ class GalleryPainter3D extends CustomPainter {
       ..shader = ui.Gradient.linear(
         Offset(leftPx, 0),
         Offset(rightPx, 0),
-        <Color>[const Color(0xFF244B78), const Color(0xFF2E5E96), const Color(0xFF1D3F66)],
+        <Color>[const Color(0xFF23272D), const Color(0xFF30353C), const Color(0xFF191C21)],
         <double>[0.0, 0.5, 1.0],
       );
     canvas.drawRRect(
@@ -3376,7 +3376,7 @@ class GalleryPainter3D extends CustomPainter {
     );
     canvas.drawOval(
       topEllipse,
-      Paint()..color = openTop ? const Color(0xFF14141A) : const Color(0xFF3D74B4),
+      Paint()..color = openTop ? const Color(0xFF0E1013) : const Color(0xFF3A414B),
     );
     canvas.drawOval(topEllipse, outline);
 
@@ -3447,11 +3447,6 @@ class GalleryPainter3D extends CustomPainter {
     final tBl = world(-halfW, -depth, h);
     final tBr = world(halfW, -depth, h);
 
-    final frame = Paint()
-      ..color = const Color(0xFF2B2F34)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(0.035 * p.widthScale(y), 1.1);
-
     // Камера в мировых координатах (см. _Perspective).
     final camX = p.camX;
     final camY = p.cameraY ?? p.depth;
@@ -3472,54 +3467,86 @@ class GalleryPainter3D extends CustomPainter {
       ..lineTo(d.dx, d.dy)
       ..close();
 
-    Color shade(double k) => Color.fromARGB(
-          150,
-          (0x14 * k).round(),
-          (0x16 * k).round(),
-          (0x1A * k).round(),
-        );
+    const frameColor = Color(0xFF262A31);
+    final frame = Paint()
+      ..color = frameColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.045 * p.widthScale(y), 1.6);
+    final mesh = Paint()
+      ..color = const Color(0xD9262A31)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.018 * p.widthScale(y), 0.7);
 
-    // (нормаль, локальный центр, затенение, путь) вертикальных граней.
-    final walls = <((double, double), (double, double), double, Path)>[
-      (
-        rotNormal(0, 1),
-        (0, depth),
-        0.97,
-        quad(bFl, bFr, tFr, tFl),
-      ),
-      (
-        rotNormal(0, -1),
-        (0, -depth),
-        0.68,
-        quad(bBl, bBr, tBr, tBl),
-      ),
-      (
-        rotNormal(1, 0),
-        (halfW, 0),
-        0.80,
-        quad(bFr, bBr, tBr, tFr),
-      ),
-      (
-        rotNormal(-1, 0),
-        (-halfW, 0),
-        0.74,
-        quad(bFl, bBl, tBl, tFl),
-      ),
-    ];
+    const legH = 0.08;
+    const legW = 0.07;
+    const meshStep = 0.125;
+    final frontVisible = facesCamera(rotNormal(0, 1), 0, depth);
+    final backVisible = facesCamera(rotNormal(0, -1), 0, -depth);
+    final leftVisible = facesCamera(rotNormal(-1, 0), -halfW, 0);
+    final rightVisible = facesCamera(rotNormal(1, 0), halfW, 0);
 
-    // Полупрозрачные грани с отсечением невидимых: при повороте «вперёд»
-    // видна длинная боковая грань, а не стеклянный силуэт.
-    for (final wall in walls) {
-      if (!facesCamera(wall.$1, wall.$2.$1, wall.$2.$2)) {
-        continue;
+    void drawMeshFace(double ly, double fillAlpha) {
+      final face = quad(
+        world(-halfW, ly, legH),
+        world(halfW, ly, legH),
+        world(halfW, ly, h),
+        world(-halfW, ly, h),
+      );
+      canvas.drawPath(
+        face,
+        Paint()..color = frameColor.withValues(alpha: fillAlpha),
+      );
+      for (var lx = -halfW + meshStep; lx < halfW - meshStep * 0.4; lx += meshStep) {
+        canvas.drawLine(world(lx, ly, legH), world(lx, ly, h), mesh);
       }
-      canvas.drawPath(wall.$4, Paint()..color = shade(wall.$3));
-      canvas.drawPath(wall.$4, frame);
+      for (var z = legH + meshStep; z < h - meshStep * 0.4; z += meshStep) {
+        canvas.drawLine(world(-halfW, ly, z), world(halfW, ly, z), mesh);
+      }
+      canvas.drawPath(face, frame);
     }
 
-    // Верхняя крышка видна всегда: камера выше препятствий.
+    void drawSideFace(double lx, double fillAlpha) {
+      final face = quad(
+        world(lx, -depth, legH),
+        world(lx, depth, legH),
+        world(lx, depth, h),
+        world(lx, -depth, h),
+      );
+      canvas.drawPath(
+        face,
+        Paint()..color = frameColor.withValues(alpha: fillAlpha),
+      );
+      canvas.drawPath(face, frame);
+    }
+
+    final legLy = frontVisible ? depth : -depth;
+    final legPaint = Paint()..color = const Color(0xFF1F2227);
+    for (final lx in <double>[-halfW + legW / 2, halfW - legW / 2]) {
+      final leg = quad(
+        world(lx - legW / 2, legLy, 0),
+        world(lx + legW / 2, legLy, 0),
+        world(lx + legW / 2, legLy, legH),
+        world(lx - legW / 2, legLy, legH),
+      );
+      canvas.drawPath(leg, legPaint);
+      canvas.drawPath(leg, frame);
+    }
+
+    if (backVisible) {
+      drawMeshFace(-depth, 0.08);
+    }
+    if (leftVisible) {
+      drawSideFace(-halfW, 0.35);
+    }
+    if (rightVisible) {
+      drawSideFace(halfW, 0.42);
+    }
+    if (frontVisible) {
+      drawMeshFace(depth, 0.10);
+    }
+
     final top = quad(tFl, tFr, tBr, tBl);
-    canvas.drawPath(top, Paint()..color = shade(1.0));
+    canvas.drawPath(top, Paint()..color = frameColor.withValues(alpha: 0.85));
     canvas.drawPath(top, frame);
 
     // След на полу: заливка + заметный контур, чтобы повёрнутая стена
