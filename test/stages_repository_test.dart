@@ -67,29 +67,6 @@ void main() {
       id: '22222222-2222-2222-2222-222222222222',
       title: 'Тест-стейдж',
       elements: [element],
-      briefing: const StageBriefing(
-        exerciseCode: 'C4',
-        exerciseKind: 'Стандарт',
-        minShots: '12',
-        maxPoints: '120',
-        scoringHits: '8',
-        targets: '8 картонных, 2 поппера',
-        weaponPosition: 'Пистолет в кобуре',
-        startPosition: 'Стоя, руки опущены',
-        procedure: 'По сигналу...',
-        startSignal: 'По звуку',
-        safetyAngle: '180',
-        masMinShots: '10',
-        masMaxPoints: '50',
-        masScoringHits: '5',
-        masMaxPointsMas: '45',
-        rapidScoring: true,
-      ),
-      matchInfo: const MatchInfo(
-        title: 'Финал Кубка России',
-        dates: '11 — 16 Ноября 2026',
-        city: 'г. Санкт-Петербург',
-      ),
     );
 
     await repository.saveStage(stage);
@@ -107,45 +84,23 @@ void main() {
     expect(restored.pitch, -12);
     expect(restored.width, 0.35);
     expect(restored.height, 0.56);
-    expect(saved.briefing.exerciseKind, 'Стандарт');
-    expect(saved.briefing.exerciseCode, 'C4');
-    expect(saved.briefing.minShots, '12');
-    expect(saved.briefing.maxPoints, '120');
-    expect(saved.briefing.scoringHits, '8');
-    expect(saved.briefing.targets, '8 картонных, 2 поппера');
-    expect(saved.briefing.weaponPosition, 'Пистолет в кобуре');
-    expect(saved.briefing.startPosition, 'Стоя, руки опущены');
-    expect(saved.briefing.procedure, 'По сигналу...');
-    expect(saved.briefing.startSignal, 'По звуку');
-    expect(saved.briefing.safetyAngle, '180');
-    expect(saved.briefing.masMinShots, '10');
-    expect(saved.briefing.masMaxPoints, '50');
-    expect(saved.briefing.masScoringHits, '5');
-    expect(saved.briefing.masMaxPointsMas, '45');
-    expect(saved.briefing.rapidScoring, isTrue);
-    expect(saved.matchInfo.title, 'Финал Кубка России');
-    expect(saved.matchInfo.dates, '11 — 16 Ноября 2026');
-    expect(saved.matchInfo.city, 'г. Санкт-Петербург');
   });
 
-  test('Старый стейдж без брифинга читается с пустыми полями', () async {
+  test('Старый стейдж с briefing/match_info в JSON читается без ошибок',
+      () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('stages.v1', '''
 [
-  {"id": "old-1", "title": "Старый", "elements": []}
+  {"id": "old-1", "title": "Старый", "elements": [], "briefing": {"exercise_kind": "Стандарт"}, "match_info": {"title": "Финал"}}
 ]
 ''');
     final repository = LocalStagesRepository(prefs);
 
     final stages = await repository.listStages();
     expect(stages, hasLength(1));
-    expect(stages.single.briefing.exerciseKind, isEmpty);
-    expect(stages.single.briefing.safetyAngle, isEmpty);
-    expect(stages.single.briefing.exerciseCode, isEmpty);
-    expect(stages.single.briefing.masMinShots, isEmpty);
-    expect(stages.single.briefing.rapidScoring, isFalse);
-    expect(stages.single.matchInfo.isEmpty, isTrue);
+    expect(stages.single.title, 'Старый');
+    expect(stages.single.elements, isEmpty);
   });
 
   test('Новый стейдж вставляется в начало списка', () async {

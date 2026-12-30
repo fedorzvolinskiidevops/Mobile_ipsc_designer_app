@@ -24,16 +24,16 @@ enum StageElementType {
   activatorPad(PropCategory.markers, 'START', 0.175, 0.125, Color(0xFFD32F2F)),
   moverTarget(PropCategory.movers, 'Качающаяся мишень', 1.0, 1.0, Color(0xFFFFFFFF)),
   upDownTarget(PropCategory.movers, 'Up-Down', 0.90, 1.50, Color(0xFFFFFFFF)),
-  vbBarrel(PropCategory.visualBarriers, 'Бочка', 0.60, 0.90, Color(0xFF2E5E96)),
-  vbBarrelOpen(PropCategory.visualBarriers, 'Бочка открытая сверху', 0.60, 0.90, Color(0xFF2E5E96)),
-  vbBarrier05(PropCategory.visualBarriers, 'Визуальный барьер 0,5×2 м', 0.50, 2.0, Color(0xFF16181D)),
-  vbBarrierSq05(PropCategory.visualBarriers, 'Визуальный барьер 0,5×0,5 м', 0.50, 0.50, Color(0xFF16181D)),
-  vbBarrier1(PropCategory.visualBarriers, 'Визуальный барьер 1×2 м', 1.0, 2.0, Color(0xFF16181D)),
-  vbBarrier2(PropCategory.visualBarriers, 'Визуальный барьер 2×2 м', 2.0, 2.0, Color(0xFF16181D)),
-  vbBarrier3(PropCategory.visualBarriers, 'Визуальный барьер 3×2 м', 3.0, 2.0, Color(0xFF16181D)),
+  vbBarrier05(PropCategory.visualBarriers, 'Декорация 0,5×2 м', 0.50, 2.0, Color(0xFF16181D)),
+  vbBarrierSq05(PropCategory.visualBarriers, 'Декорация 0,5×0,5 м', 0.50, 0.50, Color(0xFF16181D)),
+  vbBarrier1(PropCategory.visualBarriers, 'Декорация 1×2 м', 1.0, 2.0, Color(0xFF16181D)),
+  vbBarrier2(PropCategory.visualBarriers, 'Декорация 2×2 м', 2.0, 2.0, Color(0xFF16181D)),
+  vbBarrier3(PropCategory.visualBarriers, 'Декорация 3×2 м', 3.0, 2.0, Color(0xFF16181D)),
   vbPallet(PropCategory.visualBarriers, 'Поддон', 1.20, 1.00, Color(0xFFC9A66B)),
   doorWindowSmall(PropCategory.visualBarriers, 'Декорация с окном', 1.0, 1.6, Color(0xFF252B36)),
   swingPlatform(PropCategory.visualBarriers, 'Качель', 0.80, 0.55, Color(0xFF23232A)),
+  vbBarrel(PropCategory.visualBarriers, 'Бочка', 0.60, 0.90, Color(0xFF2E5E96)),
+  vbBarrelOpen(PropCategory.visualBarriers, 'Бочка открытая сверху', 0.60, 0.90, Color(0xFF2E5E96)),
   faultLine(PropCategory.markers, 'Жёлтая линия', 3.0, 0.05, Color(0xFFFFEB3B)),
   stopTape(PropCategory.markers, 'Красная линия', 1.5, 0.05, Color(0xFFE53935)),
   dashedLine(PropCategory.markers, 'Пунктирная линия', 1.5, 0.05, Color(0xFFEEEEEE)),
@@ -167,31 +167,3 @@ const Set<PropCategory> targetPropCategories = <PropCategory>{
   PropCategory.steel,
   PropCategory.movers,
 };
-
-String stageTargetsSummary(Iterable<StageElement> elements) {
-  final counts = <String, int>{};
-  for (final element in elements) {
-    if (!targetPropCategories.contains(element.type.category)) {
-      continue;
-    }
-    counts[element.type.label] = (counts[element.type.label] ?? 0) + 1;
-  }
-  return counts.entries
-      .map((entry) => '${entry.key} ${entry.value}')
-      .join(', ');
-}
-
-/// Суммарное число зачетных мишеней: все цели галереи, кроме NS / NO SHOOT.
-int scoringHitsCount(Iterable<StageElement> elements) {
-  var count = 0;
-  for (final element in elements) {
-    if (!targetPropCategories.contains(element.type.category)) {
-      continue;
-    }
-    if (element.type.label.toUpperCase().contains('NS')) {
-      continue;
-    }
-    count++;
-  }
-  return count;
-}

@@ -164,34 +164,10 @@ void main() {
         height: 0.4,
       ),
     ];
-    const briefing = StageBriefing(
-      exerciseCode: 'C4',
-      exerciseKind: 'Короткое',
-      minShots: '16',
-      maxPoints: '48',
-      scoringHits: '13',
-      targets: 'IPSC Standart 4, IPSC Mini 2, Поппер 5',
-      weaponPosition: 'Оружие разряжено',
-      startPosition: 'Стоя, руки опущены',
-      procedure:
-          'По сигналу поразить мишени в любом порядке, финальный выстрел — поппер',
-      startSignal: 'Звуковой сигнал',
-      safetyAngle: '180°',
-      masMinShots: '10',
-      masMaxPoints: '50',
-      masScoringHits: '5',
-      masMaxPointsMas: '45',
-    );
     final stage = Stage(
       id: 'local-check',
       title: 'Локальная проверка v1.4.8',
       elements: elements,
-      briefing: briefing,
-      matchInfo: const MatchInfo(
-        title: 'Финал Кубка России',
-        dates: '11 — 16 Ноября 2026',
-        city: 'г. Санкт-Петербург',
-      ),
     );
 
     await tester.runAsync(() async {

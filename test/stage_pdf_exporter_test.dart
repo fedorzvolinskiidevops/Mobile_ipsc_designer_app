@@ -106,23 +106,11 @@ void main() {
         reason: 'content stream must draw the image via the Do operator');
   });
 
-  test('buildDocument exports picture only: landscape page, no briefing text',
-      () async {
+  test('buildDocument exports picture only: landscape page, no text', () async {
     final font = await StagePdfExporter.loadTitleFont();
     final stage = Stage(
       id: 's1',
       title: 'Брифинг-стейдж',
-      briefing: const StageBriefing(
-        exerciseCode: 'C4',
-        exerciseKind: 'Стандарт',
-        minShots: '12',
-        procedure: 'По сигналу двигаться справа налево',
-      ),
-      matchInfo: const MatchInfo(
-        title: 'Финал Кубка России',
-        dates: '11 — 16 Ноября 2026',
-        city: 'г. Санкт-Петербург',
-      ),
     );
     final doc = StagePdfExporter.buildDocument(stage, makePng(800, 600), font);
     final bytes = await doc.save();

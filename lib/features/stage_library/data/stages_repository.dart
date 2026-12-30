@@ -81,8 +81,6 @@ class LocalStagesRepository implements StagesRepository {
     return <String, dynamic>{
       'id': stage.id,
       'title': stage.title,
-      'briefing': stage.briefing.toRow(),
-      if (!stage.matchInfo.isEmpty) 'match_info': stage.matchInfo.toRow(),
       'elements': <Map<String, dynamic>>[
         for (final entry in stage.elements.indexed)
           <String, dynamic>{
