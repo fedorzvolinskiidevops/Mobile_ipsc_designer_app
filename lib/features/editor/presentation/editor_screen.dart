@@ -2995,12 +2995,12 @@ class GalleryPainter3D extends CustomPainter {
           z,
         );
 
-    // Проём окна — те же пропорции, что в плоской отрисовке: по ширине
-    // 38–62%, по высоте 56–69% от пола (31–44% от верха стены).
+    // Проём окна в нижней части стены: ширина 38–62%, по высоте
+    // 10–23% от пола (надоконная часть — 77% стены).
     final winLx = -element.width * 0.12;
     final winRx = element.width * 0.12;
-    final winZb = h * 0.56;
-    final winZt = h * 0.69;
+    final winZb = h * 0.10;
+    final winZt = h * 0.23;
 
     final frame = Paint()
       ..color = const Color(0xFF2B2F34)
